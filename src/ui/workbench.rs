@@ -214,7 +214,6 @@ pub struct ShellState {
     pub toast: Option<(String, f64)>,
     pub log_rev: u64,
     pub log_cache: Vec<LogEntry>,
-    pub auto_scroll_logs: bool,
     pub presets_ui: PresetsUi,
 }
 
@@ -232,7 +231,6 @@ impl Default for ShellState {
             toast: None,
             log_rev: u64::MAX,
             log_cache: Vec::new(),
-            auto_scroll_logs: true,
             presets_ui: PresetsUi::default(),
         }
     }
@@ -411,23 +409,28 @@ pub fn draw_workbench(
 
     let mut section_tops: Vec<f32> = Vec::new();
     let mut scroll_ui = ui.new_child(egui::UiBuilder::new().max_rect(scroll_area_rect));
-    let scroll_out = ScrollArea::vertical()
+    let is_log_page = matches!(wc.shell.page, NavPage::Logs | NavPage::BuildLogs);
+    let mut outer_scroll = ScrollArea::vertical()
         .id_salt(scroll_id)
         .vertical_scroll_offset(current_scroll)
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .show(&mut scroll_ui, |ui| {
-            ui.set_width(scroll_area_rect.width());
-            ui.add_space(128.0);
-            ui.horizontal(|ui| {
-                ui.add_space(layout.left_pad);
-                ui.vertical(|ui| {
-                    ui.set_width(eff_card_w);
-                    section_tops =
-                        draw_active_page_content(ui, wc, pal, eff_card_w, now, &mut action);
-                });
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+    if is_log_page {
+        // 日志页卡片高度已按视口自适应铺满，页面本身不应滚动；
+        // 禁用外层滚轮/拖拽，避免日志框到达边界后滚轮连锁带动整页（卡片）轻微位移
+        outer_scroll = outer_scroll.scroll_source(egui::scroll_area::ScrollSource::NONE);
+    }
+    let scroll_out = outer_scroll.show(&mut scroll_ui, |ui| {
+        ui.set_width(scroll_area_rect.width());
+        ui.add_space(128.0);
+        ui.horizontal(|ui| {
+            ui.add_space(layout.left_pad);
+            ui.vertical(|ui| {
+                ui.set_width(eff_card_w);
+                section_tops = draw_active_page_content(ui, wc, pal, eff_card_w, now, &mut action);
             });
-            ui.add_space(48.0);
         });
+        ui.add_space(if is_log_page { 20.0 } else { 48.0 });
+    });
     let content_h = scroll_out.content_size.y;
     let new_scroll = scroll_out.state.clamped_offset().y;
     wc.shell.scroll_offsets[wc.shell.page.as_index()] = new_scroll;
@@ -547,7 +550,15 @@ fn draw_active_page_content(
             let shell = &mut *wc.shell;
             presets_page::render(ui, pal, wc.settings, &mut shell.presets_ui, card_w, zh)
         }
-        NavPage::Logs => logs_page::render(ui, pal, wc.server_manager, wc.shell, card_w, zh),
+        NavPage::Logs => logs_page::render(
+            ui,
+            pal,
+            wc.settings,
+            wc.server_manager,
+            wc.shell,
+            card_w,
+            zh,
+        ),
         NavPage::Command => command_page::render(ui, pal, wc.settings, card_w, zh),
         NavPage::Build => {
             let (tops, open_logs) = build_panel::render(
@@ -565,7 +576,9 @@ fn draw_active_page_content(
             }
             tops
         }
-        NavPage::BuildLogs => build_logs_page::render(ui, pal, wc.build_handle, card_w, zh),
+        NavPage::BuildLogs => {
+            build_logs_page::render(ui, pal, wc.settings, wc.build_handle, card_w, zh)
+        }
         NavPage::Mcp => mcp_panel::render(ui, wc.settings, &*wc.lang, pal, card_w),
         NavPage::Settings => {
             let out = settings_page::render(ui, pal, wc.settings, wc.runtime, card_w, zh);
