@@ -27,7 +27,7 @@ use crate::ui::widgets::{
 };
 use crate::ui::{
     build_logs_page, build_panel, command_page, launch_page, logs_page, mcp_panel, model_page,
-    params_page, presets_page, server_page, settings_page,
+    params_page, presets_page, search_index, server_page, settings_page,
 };
 use egui::{
     Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, ScrollArea, Sense, Stroke, Ui, Vec2,
@@ -128,8 +128,42 @@ impl NavPage {
             (Self::Server, false) => &["Config", "Network", "API Security"],
             (Self::Model, true) => &["模型目录", "可用模型", "当前模型"],
             (Self::Model, false) => &["Folder", "Models", "Current"],
-            (Self::Params, true) => &["参数概览", "分组参数", "自由参数"],
-            (Self::Params, false) => &["Overview", "Groups", "Extra Args"],
+            (Self::Params, true) => &[
+                "参数概览",
+                "上下文与 KV",
+                "GPU 与多卡",
+                "专家缓存与内存调度",
+                "预填充与并发",
+                "投机解码",
+                "会话缓存",
+                "PLE 与 n-gram 表",
+                "采样与推理默认值",
+                "思考与回答控制",
+                "语法与过滤",
+                "控制向量",
+                "多模态（Vision）",
+                "诊断、性能与调试",
+                "服务与安全",
+                "自由参数",
+            ],
+            (Self::Params, false) => &[
+                "Overview",
+                "Context & KV",
+                "GPU & Multi-card",
+                "Expert Cache & Memory",
+                "Prefill & Concurrency",
+                "Speculative Decoding",
+                "Session Cache",
+                "PLE / n-gram Table",
+                "Sampling Defaults",
+                "Reasoning & Answer",
+                "Grammar & Filtering",
+                "Control Vector",
+                "Vision",
+                "Diagnostics & Tuning",
+                "Service & Security",
+                "Extra Args",
+            ],
             (Self::Presets, true) => &["保存预设", "预设列表", "启动行为"],
             (Self::Presets, false) => &["Save", "Presets", "Startup"],
             (Self::Logs, true) => &["服务日志"],
@@ -147,7 +181,7 @@ impl NavPage {
         }
     }
 
-    fn sidebar_label(self, zh: bool) -> &'static str {
+    pub fn sidebar_label(self, zh: bool) -> &'static str {
         match (self, zh) {
             (Self::Server, true) => "服务器",
             (Self::Server, false) => "Server",
@@ -174,7 +208,7 @@ impl NavPage {
         }
     }
 
-    fn search_entry(self, zh: bool) -> (&'static str, &'static str) {
+    pub fn search_entry(self, zh: bool) -> (&'static str, &'static str) {
         match (self, zh) {
             (Self::Launch, true) => ("启动", "服务状态与快速启停"),
             (Self::Launch, false) => ("Launch", "Status & quick start"),
@@ -211,6 +245,8 @@ pub struct ShellState {
     pub preset_dropdown_open: bool,
     pub search_open: bool,
     pub search_query: String,
+    /// 搜索跳转目标卡片索引（下一帧滚动到对应 section）
+    pub pending_jump_anchor: Option<usize>,
     pub toast: Option<(String, f64)>,
     pub log_rev: u64,
     pub log_cache: Vec<LogEntry>,
@@ -228,6 +264,7 @@ impl Default for ShellState {
             preset_dropdown_open: false,
             search_open: false,
             search_query: String::new(),
+            pending_jump_anchor: None,
             toast: None,
             log_rev: u64::MAX,
             log_cache: Vec::new(),
@@ -459,6 +496,18 @@ pub fn draw_workbench(
         wc.shell.active_anchor = best;
     }
 
+    if let Some(sec_idx) = wc.shell.pending_jump_anchor.take() {
+        if let Some(&off) = rel_section_offsets.get(sec_idx) {
+            ctx.data_mut(|d| {
+                d.insert_temp(
+                    scroll_id.with("target_y"),
+                    clamp_scroll_target(off, max_scroll),
+                );
+            });
+            ctx.request_repaint();
+        }
+    }
+
     draw_top_header_overlay(
         ui,
         wc,
@@ -545,7 +594,10 @@ fn draw_active_page_content(
             out.tops
         }
         NavPage::Model => model_page::render(ui, pal, wc.settings, card_w, zh),
-        NavPage::Params => params_page::render(ui, pal, wc.settings, wc.runtime, card_w, zh),
+        NavPage::Params => {
+            let hl = wc.shell.search_query.clone();
+            params_page::render(ui, pal, wc.settings, wc.runtime, &hl, card_w, zh)
+        }
         NavPage::Presets => {
             let shell = &mut *wc.shell;
             presets_page::render(ui, pal, wc.settings, &mut shell.presets_ui, card_w, zh)
@@ -1422,36 +1474,9 @@ fn draw_header_search_popup(
     let ctx = ui.ctx().clone();
     let zh = matches!(*wc.lang, Language::Zh);
     let mut query = wc.shell.search_query.clone();
-    let all_pages = [
-        NavPage::Launch,
-        NavPage::Server,
-        NavPage::Model,
-        NavPage::Params,
-        NavPage::Presets,
-        NavPage::Mcp,
-        NavPage::Logs,
-        NavPage::Command,
-        NavPage::Build,
-        NavPage::BuildLogs,
-        NavPage::Settings,
-    ];
-    let q = query.trim().to_lowercase();
-    let matches: Vec<NavPage> = all_pages
-        .iter()
-        .copied()
-        .filter(|p| {
-            if q.is_empty() {
-                return true;
-            }
-            let (title, sub) = p.search_entry(zh);
-            title.to_lowercase().contains(&q)
-                || sub.to_lowercase().contains(&q)
-                || p.module_title(zh).to_lowercase().contains(&q)
-                || p.sidebar_label(zh).to_lowercase().contains(&q)
-        })
-        .collect();
+    let results = search_index::search(wc.lang, &query);
 
-    let mut clicked_page: Option<NavPage> = None;
+    let mut clicked: Option<(NavPage, usize, String)> = None;
     let area_out = egui::Area::new(Id::new("hdr_search_popup"))
         .order(egui::Order::Foreground)
         .fixed_pos(origin)
@@ -1468,17 +1493,18 @@ fn draw_header_search_popup(
                 })
                 .inner_margin(egui::Margin::same(12))
                 .show(ui, |ui| {
-                    ui.set_width(460.0);
+                    ui.set_width(480.0);
                     figma_input_box(
                         ui,
                         Id::new("hdr_search_input"),
                         &mut query,
-                        460.0,
-                        tr(zh, "搜索页面 / 模块…", "Search pages / modules…").as_str(),
+                        480.0,
+                        tr(zh, "搜索页面 / 参数 / --flag…", "Search pages / params / --flag…")
+                            .as_str(),
                         pal,
                     );
                     ui.add_space(8.0);
-                    let row_h = 32.0;
+                    let row_h = 30.0;
                     let spacing_y = ui.spacing().item_spacing.y;
                     // 最多显示 10 项，超出才出现滚动条
                     let max_h = 10.0 * row_h + 9.0 * spacing_y;
@@ -1486,7 +1512,7 @@ fn draw_header_search_popup(
                         .id_salt("hdr_search_scroll")
                         .max_height(max_h)
                         .show(ui, |ui| {
-                            if matches.is_empty() {
+                            if results.is_empty() {
                                 ui.label(
                                     egui::RichText::new(tr(zh, "无匹配结果", "No results"))
                                         .size(12.5)
@@ -1494,51 +1520,69 @@ fn draw_header_search_popup(
                                 );
                                 return;
                             }
-                            for p in &matches {
-                                let (title, sub) = p.search_entry(zh);
-                                let (r, resp) = ui
-                                    .allocate_exact_size(Vec2::new(452.0, row_h), Sense::click());
-                                let active = wc.shell.page == *p;
-                                if active || resp.hovered() {
+                            for item in &results {
+                                let (r, resp) =
+                                    ui.allocate_exact_size(Vec2::new(470.0, row_h), Sense::click());
+                                if resp.hovered() {
                                     ui.painter().rect_filled(
                                         r,
                                         CornerRadius::same(7),
-                                        if active {
-                                            pal.pill_dark
-                                        } else {
-                                            pal.bg_hover
-                                        },
+                                        pal.pill_dark,
                                     );
-                                }
-                                if resp.hovered() {
                                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                                 }
-                                let title_col = if active {
+                                let title_col = if resp.hovered() {
                                     pal.pill_text()
                                 } else {
                                     pal.text_primary
                                 };
-                                let sub_col = if active {
-                                    pal.pill_text()
+                                let sub_col = if resp.hovered() {
+                                    if pal.dark {
+                                        Color32::from_rgba_unmultiplied(255, 255, 255, 210)
+                                    } else {
+                                        pal.text_soft
+                                    }
                                 } else {
                                     pal.text_muted
                                 };
-                                ui.painter().text(
+                                let sub_font = FontId::proportional(10.5);
+                                let sub_galley = ui.painter().layout_no_wrap(
+                                    item.module_sub.clone(),
+                                    sub_font,
+                                    sub_col,
+                                );
+                                let sub_w = sub_galley.size().x;
+                                let title_max_w = (r.width() - 18.0 - sub_w - 16.0).max(80.0);
+                                let title_font = FontId::proportional(12.5);
+                                let clipped_title = fit_text_to_width(
+                                    ui.painter(),
+                                    &item.title,
+                                    &title_font,
+                                    title_max_w,
+                                );
+                                let row_painter =
+                                    ui.painter().with_clip_rect(r.shrink2(Vec2::new(4.0, 0.0)));
+                                row_painter.text(
                                     Pos2::new(r.left() + 10.0, r.center().y),
                                     Align2::LEFT_CENTER,
-                                    title,
-                                    FontId::proportional(13.0),
+                                    clipped_title,
+                                    title_font,
                                     title_col,
                                 );
-                                ui.painter().text(
-                                    Pos2::new(r.right() - 10.0, r.center().y),
-                                    Align2::RIGHT_CENTER,
-                                    sub,
-                                    FontId::proportional(10.5),
+                                row_painter.galley(
+                                    Pos2::new(
+                                        r.right() - 8.0 - sub_w,
+                                        r.center().y - sub_galley.size().y * 0.5,
+                                    ),
+                                    sub_galley,
                                     sub_col,
                                 );
                                 if resp.clicked() {
-                                    clicked_page = Some(*p);
+                                    clicked = Some((
+                                        item.page,
+                                        item.section_idx,
+                                        item.highlight_query.clone(),
+                                    ));
                                 }
                             }
                         });
@@ -1548,8 +1592,14 @@ fn draw_header_search_popup(
     if query != wc.shell.search_query {
         wc.shell.search_query = query;
     }
-    if let Some(p) = clicked_page {
-        wc.shell.set_page(p);
+    if let Some((page, section_idx, highlight)) = clicked {
+        wc.shell.set_page(page);
+        let anchor_count = wc.shell.page.anchors(zh).len();
+        wc.shell.active_anchor = section_idx.min(anchor_count.saturating_sub(1));
+        wc.shell.pending_jump_anchor = Some(section_idx);
+        if !highlight.is_empty() {
+            wc.shell.search_query = highlight;
+        }
         return;
     }
     let clicked_outside = ctx.input(|i| {
@@ -1828,6 +1878,34 @@ fn draw_toast(ui: &mut Ui, shell: &mut ShellState, pal: &Palette, full: Rect, no
         } else {
             shell.toast = None;
         }
+    }
+}
+
+fn fit_text_to_width(painter: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
+    let g = painter.layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE);
+    if g.size().x <= max_w {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut lo = 0usize;
+    let mut hi = chars.len();
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cand: String = chars[..mid].iter().chain(std::iter::once(&'…')).collect();
+        let w = painter
+            .layout_no_wrap(cand, font.clone(), Color32::WHITE)
+            .size()
+            .x;
+        if w <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    if lo == 0 {
+        "…".to_string()
+    } else {
+        chars[..lo].iter().chain(std::iter::once(&'…')).collect()
     }
 }
 

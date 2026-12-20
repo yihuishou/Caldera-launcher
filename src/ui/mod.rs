@@ -10,5 +10,6 @@ pub mod params_page;
 pub mod presets_page;
 pub mod server_page;
 pub mod settings_page;
+pub mod search_index;
 pub mod widgets;
 pub mod workbench;

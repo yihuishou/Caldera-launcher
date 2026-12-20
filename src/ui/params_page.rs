@@ -11,8 +11,34 @@ use crate::ui::widgets::{
     figma_auto_pill, figma_card, figma_chip_group, figma_drag_value, figma_input_box,
     figma_multiline_box, figma_toggle,
 };
-use egui::{RichText, Ui};
+use egui::{Color32, CornerRadius, RichText, Stroke, Ui};
 use std::collections::HashSet;
+
+/// 搜索高亮：当参数行的关键字命中搜索词时，用主题色淡底 + 描边包裹（效果与参考启动器一致）。
+fn searchable<R>(
+    ui: &mut Ui,
+    keywords: &[&str],
+    external_query: &str,
+    pal: &Palette,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let q = external_query.trim().to_lowercase();
+    let matched = !q.is_empty() && keywords.iter().any(|k| k.to_lowercase().contains(&q));
+    if !matched {
+        return content(ui);
+    }
+    let fill = Color32::from_rgba_unmultiplied(pal.accent.r(), pal.accent.g(), pal.accent.b(), 28);
+    let frame = egui::Frame::NONE
+        .fill(fill)
+        .stroke(Stroke::new(
+            1.0,
+            Color32::from_rgba_unmultiplied(pal.accent.r(), pal.accent.g(), pal.accent.b(), 140),
+        ))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(10, 6))
+        .show(ui, content);
+    frame.inner
+}
 
 fn default_value(spec: &ParamSpec) -> ParamValue {
     match spec.kind {
@@ -186,6 +212,7 @@ pub fn render(
     pal: &Palette,
     settings: &mut AppSettings,
     runtime: &RuntimeInfo,
+    search_highlight: &str,
     card_w: f32,
     zh: bool,
 ) -> Vec<f32> {
@@ -258,7 +285,6 @@ pub fn render(
     tops.push(r.min.y);
 
     // ── 分组卡片 ──
-    let mut first_group_top = None;
     for group in GROUPS {
         let specs: Vec<&ParamSpec> = SPECS.iter().filter(|s| s.group == *group).collect();
         if specs.is_empty() {
@@ -284,58 +310,69 @@ pub fn render(
                 let toggle_id = ui.id().with(("param_toggle", spec.id));
                 let mut on = settings.caldera_params.contains_key(spec.id);
                 let mut toggled = false;
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    if figma_toggle(ui, toggle_id, &mut on, pal) {
-                        toggled = true;
-                    }
-                    ui.vertical(|ui| {
-                        ui.set_width((inner_w - 48.0).max(220.0));
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            ui.label(
-                                RichText::new(spec.label(zh))
-                                    .size(13.5)
-                                    .color(if on { pal.text_primary } else { pal.text_soft }),
-                            );
-                            ui.label(
-                                RichText::new(format!("--{}", spec.id))
-                                    .monospace()
-                                    .size(11.0)
-                                    .color(pal.text_dim),
-                            );
-                            if spec.scope == ParamScope::ServeFronted {
-                                ui.label(
-                                    RichText::new(tr(zh, "serve 形式", "serve form"))
-                                        .size(10.5)
-                                        .color(pal.accent),
-                                );
-                            }
-                            if spec.scope == ParamScope::Server {
-                                ui.label(
-                                    RichText::new(tr(zh, "服务端", "server"))
-                                        .size(10.5)
-                                        .color(pal.text_muted),
-                                );
-                            }
-                        });
-                        if on {
-                            if let Some(v) = settings.caldera_params.get_mut(spec.id) {
-                                ui.add_space(6.0);
-                                edit_value(ui, pal, spec, v, zh, inner_w - 48.0);
-                            }
+                let flag = spec.flag();
+                let keywords = [
+                    spec.zh,
+                    spec.en,
+                    flag.as_str(),
+                    spec.id,
+                    spec.desc_zh,
+                    spec.desc_en,
+                ];
+                searchable(ui, &keywords, search_highlight, pal, |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        if figma_toggle(ui, toggle_id, &mut on, pal) {
+                            toggled = true;
                         }
-                        ui.add_space(4.0);
-                        muted(
-                            ui,
-                            pal,
-                            format!(
-                                "{}  ·  {}: {}",
-                                spec.desc(zh),
-                                tr(zh, "默认", "Default"),
-                                spec.default
-                            ),
-                        );
+                        ui.vertical(|ui| {
+                            ui.set_width((inner_w - 48.0).max(220.0));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                ui.label(
+                                    RichText::new(spec.label(zh))
+                                        .size(13.5)
+                                        .color(if on { pal.text_primary } else { pal.text_soft }),
+                                );
+                                ui.label(
+                                    RichText::new(format!("--{}", spec.id))
+                                        .monospace()
+                                        .size(11.0)
+                                        .color(pal.text_dim),
+                                );
+                                if spec.scope == ParamScope::ServeFronted {
+                                    ui.label(
+                                        RichText::new(tr(zh, "serve 形式", "serve form"))
+                                            .size(10.5)
+                                            .color(pal.accent),
+                                    );
+                                }
+                                if spec.scope == ParamScope::Server {
+                                    ui.label(
+                                        RichText::new(tr(zh, "服务端", "server"))
+                                            .size(10.5)
+                                            .color(pal.text_muted),
+                                    );
+                                }
+                            });
+                            if on {
+                                if let Some(v) = settings.caldera_params.get_mut(spec.id) {
+                                    ui.add_space(6.0);
+                                    edit_value(ui, pal, spec, v, zh, inner_w - 48.0);
+                                }
+                            }
+                            ui.add_space(4.0);
+                            muted(
+                                ui,
+                                pal,
+                                format!(
+                                    "{}  ·  {}: {}",
+                                    spec.desc(zh),
+                                    tr(zh, "默认", "Default"),
+                                    spec.default
+                                ),
+                            );
+                        });
                     });
                 });
                 if toggled {
@@ -349,9 +386,7 @@ pub fn render(
                 }
             }
         });
-        if first_group_top.is_none() {
-            first_group_top = Some(r.min.y);
-        }
+        tops.push(r.min.y);
     }
 
     // ── 高级：自由参数 ──
@@ -387,9 +422,6 @@ pub fn render(
             }
         },
     );
-    let extra_top = r.min.y;
-
-    tops.push(first_group_top.unwrap_or(extra_top));
-    tops.push(extra_top);
+    tops.push(r.min.y);
     tops
 }
