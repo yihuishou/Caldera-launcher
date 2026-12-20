@@ -1,0 +1,47 @@
+[package]
+name = "caldera_launcher"
+version = "0.3.0"
+edition = "2021"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
+egui = "0.38"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+log = "0.4"
+chrono = "0.4"
+sys-locale = "0.3.2"
+
+dirs = "7.0"
+
+poll-promise = "0.3"
+
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
+
+# llama.cpp 下载/解压相关（ureq: 同步下载 release 资产; zip/tar/flate2: 解压资产）
+ureq = { version = "3", features = ["gzip"] }
+tar = "0.4"
+flate2 = "1"
+
+[target.'cfg(windows)'.dependencies]
+shortcuts-rs = "1.1.1"
+raw-window-handle = "0.6.2"
+windows-sys = { version = "0.61.2", features = ["Win32_Graphics_Dwm", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_JobObjects", "Win32_Security"] }
+# AMD GPU 监控（运行时加载驱动自带的 amdadlx64.dll，无 AMD 显卡/驱动时初始化失败即降级）
+adlx-lite = "1.0.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[build-dependencies]
+winres = "0.1.12"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+opt-level = 3

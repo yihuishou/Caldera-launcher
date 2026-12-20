@@ -1,0 +1,12 @@
+/target
+.idea/
+.sisyphus/
+.omo/
+.codegraph/
+.workbuddy/
+
+# 运行时生成文件（含用户配置，不应提交）
+*.exe.old
+update/
+mcp_servers.json
+Cargo.lock
