@@ -1478,9 +1478,13 @@ fn draw_header_search_popup(
                         pal,
                     );
                     ui.add_space(8.0);
+                    let row_h = 32.0;
+                    let spacing_y = ui.spacing().item_spacing.y;
+                    // 最多显示 10 项，超出才出现滚动条
+                    let max_h = 10.0 * row_h + 9.0 * spacing_y;
                     ScrollArea::vertical()
                         .id_salt("hdr_search_scroll")
-                        .max_height(250.0)
+                        .max_height(max_h)
                         .show(ui, |ui| {
                             if matches.is_empty() {
                                 ui.label(
@@ -1493,7 +1497,7 @@ fn draw_header_search_popup(
                             for p in &matches {
                                 let (title, sub) = p.search_entry(zh);
                                 let (r, resp) = ui
-                                    .allocate_exact_size(Vec2::new(452.0, 32.0), Sense::click());
+                                    .allocate_exact_size(Vec2::new(452.0, row_h), Sense::click());
                                 let active = wc.shell.page == *p;
                                 if active || resp.hovered() {
                                     ui.painter().rect_filled(
