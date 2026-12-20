@@ -2,23 +2,18 @@
 
 use crate::caldera::runtime::{self, RuntimeInfo};
 use crate::config::settings::{AppSettings, LEGACY_CONFIG_FILE};
-use crate::theme::Palette;
+use crate::theme::{AccentTheme, Palette};
 use crate::ui::common::{muted, tr};
 use crate::ui::widgets::{
-    figma_auto_pill, figma_card, figma_chip_group, figma_field_header, figma_input_box,
-    figma_toggle_row,
+    figma_auto_pill, figma_card, figma_chip_group, figma_field_header, figma_toggle_row,
 };
-use egui::{RichText, Sense, Stroke, Ui};
+use egui::{Color32, RichText, Sense, Stroke, Ui};
 
 #[derive(Default)]
 pub struct SettingsAction {
     pub refresh_runtime: bool,
     pub tops: Vec<f32>,
 }
-
-const ACCENT_SWATCHES: [&str; 6] = [
-    "#FF2D55", "#2F80FF", "#10B981", "#F59E0B", "#9B51E0", "#06B6D4",
-];
 
 pub fn render(
     ui: &mut Ui,
@@ -30,73 +25,13 @@ pub fn render(
 ) -> SettingsAction {
     let mut action = SettingsAction::default();
 
-    // ── 外观与语言 ──
+    // ── 启动器 ──
     let (r, _) = figma_card(
         ui,
-        &tr(zh, "外观与语言", "Appearance & language"),
+        &tr(zh, "启动器", "Launcher"),
         pal,
         card_w,
         |ui| {
-            figma_field_header(ui, &tr(zh, "主题模式", "Theme mode"), None, pal);
-            ui.add_space(6.0);
-            let modes = ["auto", "light", "dark"];
-            let labels = [tr(zh, "跟随系统", "Auto"), tr(zh, "浅色", "Light"), tr(zh, "深色", "Dark")];
-            let cur_mode = settings.theme_mode.as_str();
-            let opts: Vec<(&str, bool)> = labels
-                .iter()
-                .enumerate()
-                .map(|(i, l)| (l.as_str(), modes[i] == cur_mode))
-                .collect();
-            if let Some(idx) = figma_chip_group(ui, ui.id().with("settings_theme_mode"), &opts, pal)
-            {
-                settings.theme_mode = modes[idx].to_string();
-            }
-
-            ui.add_space(14.0);
-            figma_field_header(
-                ui,
-                &tr(zh, "主题色", "Accent color"),
-                Some(if zh {
-                    "支持 #RRGGBB；也可点选下方预设色"
-                } else {
-                    "#RRGGBB or click a swatch below"
-                }),
-                pal,
-            );
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                figma_input_box(
-                    ui,
-                    ui.id().with("settings_accent_input"),
-                    &mut settings.accent_color,
-                    110.0,
-                    "#FF2D55",
-                    pal,
-                );
-                for hex in ACCENT_SWATCHES {
-                    let active = settings.accent_color.trim().eq_ignore_ascii_case(hex);
-                    let (rect, resp) =
-                        ui.allocate_exact_size(egui::vec2(24.0, 24.0), Sense::click());
-                    let c = crate::theme::parse_hex(hex);
-                    ui.painter().circle_filled(rect.center(), 9.0, c);
-                    if active {
-                        ui.painter().circle_stroke(
-                            rect.center(),
-                            11.0,
-                            Stroke::new(1.8, pal.text_primary),
-                        );
-                    }
-                    if resp.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
-                    if resp.clicked() {
-                        settings.accent_color = hex.to_string();
-                    }
-                }
-            });
-
-            ui.add_space(14.0);
             figma_field_header(ui, &tr(zh, "语言", "Language"), None, pal);
             ui.add_space(6.0);
             let is_en = settings.language == "en";
@@ -109,17 +44,17 @@ pub fn render(
             }
 
             ui.add_space(14.0);
-            figma_field_header(ui, &tr(zh, "默认打开页面", "Default view"), None, pal);
+            figma_field_header(ui, &tr(zh, "默认启动页面", "Default start view"), None, pal);
             ui.add_space(6.0);
-            let show_server = settings.default_start_view == "server";
-            let launch_lbl = tr(zh, "启动页", "Launch");
-            let server_lbl = tr(zh, "服务配置", "Server");
+            let is_launch = settings.default_start_view == "launch";
+            let lbl_server = tr(zh, "服务配置", "Server");
+            let lbl_launch = tr(zh, "启动页", "Launch");
             let opts = [
-                (launch_lbl.as_str(), !show_server),
-                (server_lbl.as_str(), show_server),
+                (lbl_server.as_str(), !is_launch),
+                (lbl_launch.as_str(), is_launch),
             ];
             if let Some(idx) = figma_chip_group(ui, ui.id().with("settings_view"), &opts, pal) {
-                settings.default_start_view = if idx == 1 { "server" } else { "launch" }.to_string();
+                settings.default_start_view = if idx == 1 { "launch" } else { "server" }.to_string();
             }
 
             ui.add_space(14.0);
@@ -133,6 +68,83 @@ pub fn render(
             );
             ui.add_space(8.0);
             let _ = &settings.realtime_save;
+        },
+    );
+    action.tops.push(r.min.y);
+    ui.add_space(18.0);
+
+    // ── 外观与主题 ──
+    let (r, _) = figma_card(
+        ui,
+        &tr(zh, "外观与主题", "Appearance & theme"),
+        pal,
+        card_w,
+        |ui| {
+            figma_field_header(ui, &tr(zh, "主题颜色", "Accent color"), None, pal);
+            ui.add_space(8.0);
+            let cur_theme = AccentTheme::from_hex(&settings.accent_color);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(12.0, 10.0);
+                for theme in AccentTheme::ALL {
+                    let selected = theme == cur_theme;
+                    let col = theme.primary();
+                    let (rect, resp) =
+                        ui.allocate_exact_size(egui::vec2(34.0, 34.0), Sense::click());
+                    let p = ui.painter();
+                    if selected {
+                        p.circle_stroke(
+                            rect.center(),
+                            16.0,
+                            Stroke::new(2.0, if pal.dark { Color32::WHITE } else { col }),
+                        );
+                    } else if resp.hovered() {
+                        p.circle_stroke(rect.center(), 15.5, Stroke::new(1.5, pal.border_input));
+                    }
+                    p.circle_filled(rect.center(), 12.5, col);
+                    if selected {
+                        let c = rect.center();
+                        let chk_st = Stroke::new(2.0, Color32::WHITE);
+                        p.line_segment(
+                            [c + egui::vec2(-4.5, 0.2), c + egui::vec2(-1.0, 3.8)],
+                            chk_st,
+                        );
+                        p.line_segment(
+                            [c + egui::vec2(-1.0, 3.8), c + egui::vec2(5.2, -3.5)],
+                            chk_st,
+                        );
+                    }
+                    if resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if resp.on_hover_text(theme.name(zh)).clicked() {
+                        settings.accent_color = theme.hex().to_string();
+                    }
+                }
+            });
+
+            ui.add_space(14.0);
+            figma_field_header(ui, &tr(zh, "颜色模式", "Color mode"), None, pal);
+            ui.add_space(6.0);
+            let lbl_light = tr(zh, "浅色", "Light");
+            let lbl_dark = tr(zh, "深色", "Dark");
+            let lbl_system = tr(zh, "跟随系统", "System");
+            let theme_opts = [
+                (lbl_light.as_str(), settings.theme_mode == "light"),
+                (lbl_dark.as_str(), settings.theme_mode == "dark"),
+                (
+                    lbl_system.as_str(),
+                    settings.theme_mode != "light" && settings.theme_mode != "dark",
+                ),
+            ];
+            if let Some(idx) =
+                figma_chip_group(ui, ui.id().with("settings_theme_mode"), &theme_opts, pal)
+            {
+                settings.theme_mode = match idx {
+                    0 => "light".to_string(),
+                    1 => "dark".to_string(),
+                    _ => "auto".to_string(),
+                };
+            }
         },
     );
     action.tops.push(r.min.y);
