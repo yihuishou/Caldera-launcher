@@ -251,6 +251,7 @@ pub struct ShellState {
     pub log_rev: u64,
     pub log_cache: Vec<LogEntry>,
     pub presets_ui: PresetsUi,
+    pub model_dl: crate::ui::model_page::ModelDownloadUi,
 }
 
 impl Default for ShellState {
@@ -269,6 +270,7 @@ impl Default for ShellState {
             log_rev: u64::MAX,
             log_cache: Vec::new(),
             presets_ui: PresetsUi::default(),
+            model_dl: Default::default(),
         }
     }
 }
@@ -593,7 +595,7 @@ fn draw_active_page_content(
             }
             out.tops
         }
-        NavPage::Model => model_page::render(ui, pal, wc.settings, card_w, zh),
+        NavPage::Model => model_page::render(ui, pal, wc.settings, &mut wc.shell.model_dl, card_w, zh),
         NavPage::Params => {
             let hl = wc.shell.search_query.clone();
             params_page::render(ui, pal, wc.settings, wc.runtime, &hl, card_w, zh)

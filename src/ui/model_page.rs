@@ -1,13 +1,112 @@
 //! 模型管理页：扫描 `.basalt`（单模型），无路由/多模型配置。
 
 use crate::config::settings::AppSettings;
+use crate::model_download::{self, DownloadState, HfFile, HfModel, ModelDownloadHandle};
 use crate::theme::Palette;
-use crate::ui::common::{format_size, muted, tr};
+use crate::ui::common::{error, format_size, muted, progress_bar, tr};
 use crate::ui::widgets::{
     figma_auto_pill, figma_card, figma_field_header, figma_input_box,
 };
 use egui::{Align2, CornerRadius, FontId, Pos2, RichText, Sense, Stroke, Ui};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+type FilesSlot = Arc<Mutex<(Option<String>, Load<Vec<HfFile>>)>>;
+
+/// 模型目录页的下载区运行时状态（不持久化，挂在 ShellState 上）
+pub struct ModelDownloadUi {
+    pub handle: ModelDownloadHandle,
+    models: Arc<Mutex<Load<Vec<HfModel>>>>,
+    /// `(仓库 id, 文件列表状态)`；仓库 id 用于丢弃过期请求结果
+    files: FilesSlot,
+    selected_repo: Option<String>,
+    selected_file: Option<String>,
+    last_done_dest: Option<PathBuf>,
+    models_started: bool,
+}
+
+impl Default for ModelDownloadUi {
+    fn default() -> Self {
+        Self {
+            handle: ModelDownloadHandle::default(),
+            models: Arc::new(Mutex::new(Load::NotLoaded)),
+            files: Arc::new(Mutex::new((None, Load::NotLoaded))),
+            selected_repo: None,
+            selected_file: None,
+            last_done_dest: None,
+            models_started: false,
+        }
+    }
+}
+
+#[derive(Clone)]
+enum Load<T> {
+    NotLoaded,
+    Loading,
+    Ready(T),
+    Failed(String),
+}
+
+fn spawn_models_fetch(slot: &Arc<Mutex<Load<Vec<HfModel>>>>) {
+    if let Ok(mut g) = slot.lock() {
+        *g = Load::Loading;
+    }
+    let slot = Arc::clone(slot);
+    std::thread::spawn(move || {
+        let res = model_download::fetch_models();
+        if let Ok(mut g) = slot.lock() {
+            *g = match res {
+                Ok(v) => Load::Ready(v),
+                Err(e) => Load::Failed(e),
+            };
+        }
+    });
+}
+
+fn spawn_files_fetch(slot: &FilesSlot, repo: &str) {
+    if let Ok(mut g) = slot.lock() {
+        *g = (Some(repo.to_string()), Load::Loading);
+    }
+    let slot = Arc::clone(slot);
+    let repo_owned = repo.to_string();
+    std::thread::spawn(move || {
+        let res = model_download::fetch_files(&repo_owned);
+        if let Ok(mut g) = slot.lock() {
+            if g.0.as_deref() == Some(repo_owned.as_str()) {
+                g.1 = match res {
+                    Ok(v) => Load::Ready(v),
+                    Err(e) => Load::Failed(e),
+                };
+            }
+        }
+    });
+}
+
+fn fmt_count(n: u64) -> String {
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1_000_000.0)
+    } else if n >= 1_000 {
+        format!("{:.1}k", n as f64 / 1_000.0)
+    } else {
+        n.to_string()
+    }
+}
+
+/// 有效模型目录：优先 model_dir；否则 caldera_root/models；再否则 exe 同级 models
+fn models_dir(settings: &AppSettings) -> PathBuf {
+    if !settings.model_dir.as_os_str().is_empty() {
+        settings.model_dir.clone()
+    } else if !settings.caldera_root.as_os_str().is_empty() {
+        settings.caldera_root.join("models")
+    } else {
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_default()
+            .join("models")
+    }
+}
 
 fn scan_dir(dir: &std::path::Path) -> Vec<(PathBuf, u64)> {
     let mut out = Vec::new();
@@ -37,6 +136,7 @@ pub fn render(
     ui: &mut Ui,
     pal: &Palette,
     settings: &mut AppSettings,
+    dl: &mut ModelDownloadUi,
     card_w: f32,
     zh: bool,
 ) -> Vec<f32> {
@@ -50,11 +150,7 @@ pub fn render(
         pal,
         card_w,
         |ui| {
-            let dir = if settings.model_dir.as_os_str().is_empty() {
-                settings.caldera_root.join("models")
-            } else {
-                settings.model_dir.clone()
-            };
+            let dir = models_dir(settings);
             let mut dir_s = dir.to_string_lossy().to_string();
             figma_field_header(
                 ui,
@@ -109,16 +205,8 @@ pub fn render(
                 .clicked()
                 {
                     // 程序主目录（未配置 caldera_root 时用 exe 所在目录）下创建 models
-                    let root = if settings.caldera_root.as_os_str().is_empty() {
-                        std::env::current_exe()
-                            .ok()
-                            .and_then(|e| e.parent().map(|p| p.to_path_buf()))
-                            .unwrap_or_default()
-                    } else {
-                        settings.caldera_root.clone()
-                    };
-                    if !root.as_os_str().is_empty() {
-                        let models = root.join("models");
+                    let models = models_dir(settings);
+                    if !models.as_os_str().is_empty() {
                         if !models.is_dir() {
                             let _ = std::fs::create_dir_all(&models);
                         }
@@ -150,12 +238,21 @@ pub fn render(
     tops.push(r.min.y);
     ui.add_space(18.0);
 
+    // ── 下载模型 ──
+    let (r, _) = figma_card(
+        ui,
+        &tr(zh, "下载模型", "Download models"),
+        pal,
+        card_w,
+        |ui| {
+            render_download_card(ui, pal, settings, dl, inner_w, zh);
+        },
+    );
+    tops.push(r.min.y);
+    ui.add_space(18.0);
+
     // ── 可用模型 ──
-    let dir = if settings.model_dir.as_os_str().is_empty() {
-        settings.caldera_root.join("models")
-    } else {
-        settings.model_dir.clone()
-    };
+    let dir = models_dir(settings);
     let files = scan_dir(&dir);
     let (r, _) = figma_card(
         ui,
@@ -338,4 +435,439 @@ pub fn render(
     tops.push(r.min.y);
 
     tops
+}
+
+fn render_download_card(
+    ui: &mut Ui,
+    pal: &Palette,
+    settings: &mut AppSettings,
+    dl: &mut ModelDownloadUi,
+    inner_w: f32,
+    zh: bool,
+) {
+    figma_field_header(
+        ui,
+        &tr(zh, "模型来源", "Model source"),
+        Some(if zh {
+            "HuggingFace 作者 florian862-art 的 Basalt 模型；下载到模型目录，支持断点续传"
+        } else {
+            "Basalt models by florian862-art on HuggingFace; saved into the model folder with resumable downloads"
+        }),
+        pal,
+    );
+    ui.add_space(8.0);
+
+    if !dl.models_started {
+        dl.models_started = true;
+        spawn_models_fetch(&dl.models);
+    }
+
+    let models_state = dl
+        .models
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or(Load::NotLoaded);
+    let mut selected: Option<HfFile> = None;
+
+    match models_state {
+        Load::NotLoaded | Load::Loading => {
+            if matches!(&models_state, Load::NotLoaded) {
+                spawn_models_fetch(&dl.models);
+            }
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(14.0).color(pal.accent));
+                ui.label(
+                    RichText::new(tr(zh, "正在获取模型列表…", "Loading models…"))
+                        .size(12.5)
+                        .color(pal.text_muted),
+                );
+            });
+            ui.ctx().request_repaint_after(Duration::from_millis(150));
+        }
+        Load::Failed(e) => {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                error(
+                    ui,
+                    pal,
+                    format!(
+                        "{}: {}",
+                        tr(zh, "获取模型列表失败", "Failed to load models"),
+                        e
+                    ),
+                );
+                if figma_auto_pill(
+                    ui,
+                    ui.id().with("model_dl_retry_models"),
+                    &tr(zh, "重试", "Retry"),
+                    false,
+                    true,
+                    pal,
+                )
+                .clicked()
+                {
+                    spawn_models_fetch(&dl.models);
+                }
+            });
+        }
+        Load::Ready(list) => {
+            // 保证始终有选中的仓库
+            let repo_valid = dl
+                .selected_repo
+                .as_ref()
+                .map(|r| list.iter().any(|m| &m.id == r))
+                .unwrap_or(false);
+            if !repo_valid {
+                dl.selected_repo = list.first().map(|m| m.id.clone());
+                dl.selected_file = None;
+                dl.last_done_dest = None;
+            }
+
+            // 模型列表（完整显示，不使用滚动条）
+            let row_h = 34.0;
+            for m in &list {
+                let is_sel = dl.selected_repo.as_deref() == Some(m.id.as_str());
+                let (rect, resp) =
+                    ui.allocate_exact_size(egui::vec2(inner_w, row_h), Sense::click());
+                let draw = if is_sel {
+                    pal.pill_dark
+                } else if resp.hovered() {
+                    pal.bg_hover
+                } else {
+                    pal.bg_input
+                };
+                let p = ui.painter();
+                p.rect_filled(rect, CornerRadius::same(9), draw);
+                p.rect_stroke(
+                    rect,
+                    CornerRadius::same(9),
+                    Stroke::new(
+                        1.0,
+                        if is_sel {
+                            pal.accent
+                        } else {
+                            pal.border_input
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                let tc = if is_sel {
+                    pal.pill_text()
+                } else {
+                    pal.text_primary
+                };
+                p.text(
+                    Pos2::new(rect.left() + 12.0, rect.center().y),
+                    Align2::LEFT_CENTER,
+                    m.short_name(),
+                    FontId::proportional(13.0),
+                    tc,
+                );
+                let meta = if zh {
+                    format!("{} 次下载 · {} 赞", fmt_count(m.downloads), fmt_count(m.likes))
+                } else {
+                    format!("{} downloads · {} likes", fmt_count(m.downloads), fmt_count(m.likes))
+                };
+                p.text(
+                    Pos2::new(rect.right() - 12.0, rect.center().y),
+                    Align2::RIGHT_CENTER,
+                    meta,
+                    FontId::proportional(11.5),
+                    if is_sel {
+                        pal.pill_text()
+                    } else {
+                        pal.text_muted
+                    },
+                );
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if resp.clicked() && !is_sel {
+                    dl.selected_repo = Some(m.id.clone());
+                    dl.selected_file = None;
+                    dl.last_done_dest = None;
+                }
+                ui.add_space(6.0);
+                }
+
+            // 文件（变体）列表
+            if let Some(repo) = dl.selected_repo.clone() {
+                ui.add_space(10.0);
+                figma_field_header(
+                    ui,
+                    &tr(zh, "模型文件（变体）", "Model file (variant)"),
+                    None,
+                    pal,
+                );
+                ui.add_space(6.0);
+                let files_state = dl
+                    .files
+                    .lock()
+                    .ok()
+                    .and_then(|g| {
+                        if g.0.as_deref() == Some(repo.as_str()) {
+                            Some(g.1.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or(Load::NotLoaded);
+                match files_state {
+                    Load::NotLoaded => {
+                        spawn_files_fetch(&dl.files, &repo);
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Spinner::new().size(14.0).color(pal.accent));
+                            ui.label(
+                                RichText::new(tr(zh, "正在获取文件列表…", "Loading files…"))
+                                    .size(12.5)
+                                    .color(pal.text_muted),
+                            );
+                        });
+                        ui.ctx().request_repaint_after(Duration::from_millis(150));
+                    }
+                    Load::Loading => {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Spinner::new().size(14.0).color(pal.accent));
+                            ui.label(
+                                RichText::new(tr(zh, "正在获取文件列表…", "Loading files…"))
+                                    .size(12.5)
+                                    .color(pal.text_muted),
+                            );
+                        });
+                        ui.ctx().request_repaint_after(Duration::from_millis(150));
+                    }
+                    Load::Failed(e) => {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            error(
+                                ui,
+                                pal,
+                                format!(
+                                    "{}: {}",
+                                    tr(zh, "获取文件列表失败", "Failed to load files"),
+                                    e
+                                ),
+                            );
+                            if figma_auto_pill(
+                                ui,
+                                ui.id().with("model_dl_retry_files"),
+                                &tr(zh, "重试", "Retry"),
+                                false,
+                                true,
+                                pal,
+                            )
+                            .clicked()
+                            {
+                                spawn_files_fetch(&dl.files, &repo);
+                            }
+                        });
+                    }
+                    Load::Ready(files) => {
+                        if let Some(sel_f) = &dl.selected_file {
+                            if !files.iter().any(|f| &f.path == sel_f) {
+                                dl.selected_file = None;
+                            }
+                        }
+                        let sel_now = dl.selected_file.clone();
+                        for f in &files {
+                            let is_sel =
+                                sel_now.as_deref() == Some(f.path.as_str());
+                            let (rect, resp) = ui.allocate_exact_size(
+                                egui::vec2(inner_w, 32.0),
+                                Sense::click(),
+                            );
+                            let draw = if is_sel {
+                                pal.pill_dark
+                            } else if resp.hovered() {
+                                pal.bg_hover
+                            } else {
+                                pal.bg_input
+                            };
+                            let p = ui.painter();
+                            p.rect_filled(rect, CornerRadius::same(8), draw);
+                            p.rect_stroke(
+                                rect,
+                                CornerRadius::same(8),
+                                Stroke::new(
+                                    1.0,
+                                    if is_sel {
+                                        pal.accent
+                                    } else {
+                                        pal.border_input
+                                    },
+                                ),
+                                egui::StrokeKind::Inside,
+                            );
+                            p.text(
+                                Pos2::new(rect.left() + 12.0, rect.center().y),
+                                Align2::LEFT_CENTER,
+                                f.display_name(),
+                                FontId::proportional(12.5),
+                                if is_sel {
+                                    pal.pill_text()
+                                } else {
+                                    pal.text_primary
+                                },
+                            );
+                            p.text(
+                                Pos2::new(rect.right() - 12.0, rect.center().y),
+                                Align2::RIGHT_CENTER,
+                                format_size(f.size),
+                                FontId::proportional(11.5),
+                                if is_sel {
+                                    pal.pill_text()
+                                } else {
+                                    pal.text_muted
+                                },
+                            );
+                            if resp.hovered() {
+                                ui.ctx()
+                                    .set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if resp.clicked() {
+                                dl.selected_file = Some(f.path.clone());
+                            }
+                            ui.add_space(6.0);
+                            }
+                        selected = files
+                            .iter()
+                            .find(|f| dl.selected_file.as_deref() == Some(f.path.as_str()))
+                            .cloned();
+                    }
+                }
+            }
+        }
+    }
+
+    // 下载按钮 / 进度条
+    ui.add_space(12.0);
+    let snap = dl.handle.snapshot();
+    let busy = snap.state == DownloadState::Downloading;
+    if busy {
+        let frac = if snap.total > 0 {
+            (snap.done as f64 / snap.total as f64) as f32
+        } else {
+            0.0
+        };
+        let label = if snap.total > 0 {
+            format!(
+                "{:.1}% · {} / {}",
+                frac * 100.0,
+                format_size(snap.done),
+                format_size(snap.total)
+            )
+        } else {
+            format_size(snap.done)
+        };
+        progress_bar(ui, pal, frac, inner_w.clamp(260.0, 560.0), &label);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            muted(
+                ui,
+                pal,
+                format!(
+                    "{}: {} · {}/s",
+                    tr(zh, "正在下载", "Downloading"),
+                    snap.file.rsplit('/').next().unwrap_or(&snap.file),
+                    format_size(snap.speed_bps.max(0.0) as u64)
+                ),
+            );
+            if figma_auto_pill(
+                ui,
+                ui.id().with("model_dl_cancel"),
+                &tr(zh, "取消", "Cancel"),
+                false,
+                true,
+                pal,
+            )
+            .clicked()
+            {
+                dl.handle.request_cancel();
+            }
+        });
+        ui.ctx().request_repaint_after(Duration::from_millis(100));
+    } else {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let can_dl = selected.is_some() && dl.selected_repo.is_some();
+            if figma_auto_pill(
+                ui,
+                ui.id().with("model_dl_start"),
+                &tr(zh, "下载", "Download"),
+                true,
+                can_dl,
+                pal,
+            )
+            .clicked()
+            {
+                if let (Some(repo), Some(f)) = (dl.selected_repo.clone(), selected.clone()) {
+                    let dir = models_dir(settings);
+                    let _ = std::fs::create_dir_all(&dir);
+                    dl.last_done_dest = None;
+                    dl.handle.start(repo, f.path.clone(), f.size, dir);
+                }
+            }
+            muted(
+                ui,
+                pal,
+                tr(
+                    zh,
+                    "下载到模型目录；支持断点续传，取消或失败后再次点击下载即可继续",
+                    "Saved to the model folder; resumable — click Download again after cancel/failure",
+                ),
+            );
+        });
+        match &snap.state {
+            DownloadState::Done => {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}",
+                        tr(zh, "下载完成", "Download complete"),
+                        snap.dest.display()
+                    ))
+                    .size(12.5)
+                    .color(pal.ok_green),
+                );
+                if dl.last_done_dest.as_deref() != Some(snap.dest.as_path()) {
+                    dl.last_done_dest = Some(snap.dest.clone());
+                    if snap.dest.is_file() {
+                        settings.model_path = snap.dest.clone();
+                    }
+                }
+            }
+            DownloadState::Cancelled => {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{} {} · {}",
+                        tr(zh, "已取消，已下载", "Cancelled, downloaded"),
+                        format_size(snap.done),
+                        tr(zh, "再次点击下载将从断点继续", "click Download again to resume")
+                    ))
+                    .size(12.0)
+                    .color(pal.warn_yellow),
+                );
+            }
+            DownloadState::Error(e) => {
+                ui.add_space(6.0);
+                error(
+                    ui,
+                    pal,
+                    format!(
+                        "{}: {}（{}）",
+                        tr(zh, "下载失败", "Download failed"),
+                        e,
+                        tr(
+                            zh,
+                            "已下载部分已保留，再次点击下载可续传",
+                            "partial data kept, click Download to resume"
+                        )
+                    ),
+                );
+            }
+            _ => {}
+        }
+    }
 }
