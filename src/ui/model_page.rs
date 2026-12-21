@@ -69,7 +69,7 @@ pub fn render(
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                let input_w = (inner_w - 210.0).clamp(220.0, 480.0);
+                let input_w = (inner_w - 310.0).clamp(180.0, 420.0);
                 if figma_input_box(
                     ui,
                     ui.id().with("model_dir_input"),
@@ -96,6 +96,35 @@ pub fn render(
                 {
                     if let Some(d) = rfd::FileDialog::new().pick_folder() {
                         settings.model_dir = d;
+                    }
+                }
+                if figma_auto_pill(
+                    ui,
+                    ui.id().with("model_dir_create"),
+                    &tr(zh, "创建模型目录", "Create folder"),
+                    false,
+                    true,
+                    pal,
+                )
+                .clicked()
+                {
+                    // 程序主目录（未配置 caldera_root 时用 exe 所在目录）下创建 models
+                    let root = if settings.caldera_root.as_os_str().is_empty() {
+                        std::env::current_exe()
+                            .ok()
+                            .and_then(|e| e.parent().map(|p| p.to_path_buf()))
+                            .unwrap_or_default()
+                    } else {
+                        settings.caldera_root.clone()
+                    };
+                    if !root.as_os_str().is_empty() {
+                        let models = root.join("models");
+                        if !models.is_dir() {
+                            let _ = std::fs::create_dir_all(&models);
+                        }
+                        if models.is_dir() && settings.model_dir.as_os_str().is_empty() {
+                            settings.model_dir = models;
+                        }
                     }
                 }
                 if figma_auto_pill(
