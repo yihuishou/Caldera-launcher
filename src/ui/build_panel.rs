@@ -553,13 +553,52 @@ fn render_cmake_options(
                 pal,
             );
             ui.add_space(6.0);
-            widgets::figma_input_box(
+            let mut chips: Vec<(&str, bool)> =
+                Vec::with_capacity(crate::build::BASALT_HIP_ARCH_OPTIONS.len() + 1);
+            chips.push((
+                i18n::t(i18n::Key::BuildHipArchesAll, lang),
+                crate::build::hip_arches_all_selected(&settings.build_basalt_hip_arches),
+            ));
+            for &arch in crate::build::BASALT_HIP_ARCH_OPTIONS {
+                chips.push((
+                    arch,
+                    crate::build::is_hip_arch_selected(
+                        &settings.build_basalt_hip_arches,
+                        arch,
+                    ),
+                ));
+            }
+            if let Some(idx) = widgets::figma_chip_group(
                 ui,
-                ui.id().with("build_hip_arches"),
-                &mut settings.build_basalt_hip_arches,
-                col_w,
-                "gfx1100",
+                ui.id().with("build_basalt_hip_arches_chips"),
+                &chips,
                 pal,
+            ) {
+                if idx == 0 {
+                    settings.build_basalt_hip_arches =
+                        crate::build::all_hip_arches_value();
+                } else {
+                    crate::build::toggle_hip_arch_selection(
+                        &mut settings.build_basalt_hip_arches,
+                        crate::build::BASALT_HIP_ARCH_OPTIONS[idx - 1],
+                    );
+                }
+            }
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(i18n::t(i18n::Key::BuildHipArchesHint, lang))
+                    .size(11.5)
+                    .color(pal.text_dim),
+            );
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(format!(
+                    "BASALT_HIP_ARCHES={}",
+                    settings.build_basalt_hip_arches.trim()
+                ))
+                .monospace()
+                .size(11.5)
+                .color(pal.text_dim),
             );
             ui.add_space(10.0);
             widgets::figma_toggle_row(

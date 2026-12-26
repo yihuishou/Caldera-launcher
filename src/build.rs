@@ -681,6 +681,77 @@ pub fn toggle_model_selection(value: &mut String, model: &str) {
     }
 }
 
+/// HIP 目标架构快捷选项（cmake-options.md 预设中出现的 AMD gfx 目标）
+pub const BASALT_HIP_ARCH_OPTIONS: &[&str] = &[
+    "gfx1030",
+    "gfx1031",
+    "gfx1032",
+    "gfx1100",
+    "gfx1101",
+    "gfx1102",
+    "gfx1103",
+    "gfx1150",
+    "gfx1151",
+    "gfx1200",
+    "gfx1201",
+];
+
+/// `BASALT_HIP_ARCHES` 中某目标架构是否已选（分号/逗号分隔，大小写不敏感）
+pub fn is_hip_arch_selected(value: &str, arch: &str) -> bool {
+    value
+        .split([';', ','])
+        .map(str::trim)
+        .any(|part| part.eq_ignore_ascii_case(arch))
+}
+
+/// `BASALT_HIP_ARCHES` 是否已包含全部内置快捷目标
+pub fn hip_arches_all_selected(value: &str) -> bool {
+    BASALT_HIP_ARCH_OPTIONS
+        .iter()
+        .all(|arch| is_hip_arch_selected(value, arch))
+}
+
+/// 全部内置 HIP 目标架构的分号拼接值（点击「全部」时写入）
+pub fn all_hip_arches_value() -> String {
+    BASALT_HIP_ARCH_OPTIONS.join(";")
+}
+
+/// 点击芯片切换 HIP 目标架构：至少保留一项；已知目标按内置顺序排列，未知自定义目标保留在末尾
+pub fn toggle_hip_arch_selection(value: &mut String, arch: &str) {
+    if !BASALT_HIP_ARCH_OPTIONS.contains(&arch) {
+        return;
+    }
+    let mut current: Vec<String> = Vec::new();
+    for token in value.split([';', ',']).map(str::trim).filter(|t| !t.is_empty()) {
+        if !current.iter().any(|c| c.eq_ignore_ascii_case(token)) {
+            current.push(token.to_string());
+        }
+    }
+    if let Some(pos) = current.iter().position(|t| t.eq_ignore_ascii_case(arch)) {
+        if current.len() <= 1 {
+            return;
+        }
+        current.remove(pos);
+    } else {
+        current.push(arch.to_string());
+    }
+    let mut ordered: Vec<String> = Vec::new();
+    for &known in BASALT_HIP_ARCH_OPTIONS {
+        if current.iter().any(|t| t.eq_ignore_ascii_case(known)) {
+            ordered.push(known.to_string());
+        }
+    }
+    for token in current {
+        if !BASALT_HIP_ARCH_OPTIONS
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(&token))
+        {
+            ordered.push(token);
+        }
+    }
+    *value = ordered.join(";");
+}
+
 /// HIP 后端可用的构建开关：(`-D` 后面的参数, 说明 i18n 键)。上游默认 OFF，勾选即拼 `-D<NAME>=ON`。
 /// 上游的 `PEER_ADA` / `PEER_AMPERE` / `BASALT_NVTX` 仅对 CUDA 后端生效，HIP 下不提供（见 cmake-options.md §1.3）
 pub const CMAKE_OPTIONS: &[(&str, Key)] = &[
@@ -1587,6 +1658,42 @@ mod tests {
         assert_eq!(few, "qwen4exp;gemma4;glm5next");
         toggle_model_selection(&mut few, "gemma4");
         assert_eq!(few, "qwen4exp;glm5next");
+    }
+
+    #[test]
+    fn hip_arch_helpers_parse_and_select_all() {
+        assert!(is_hip_arch_selected("gfx1100;gfx1201", "gfx1201"));
+        assert!(is_hip_arch_selected(" gfx1100 , GFX1201 ", "gfx1201"));
+        assert!(!is_hip_arch_selected("gfx1100", "gfx1201"));
+        assert!(!hip_arches_all_selected("gfx1100"));
+        assert!(hip_arches_all_selected(&all_hip_arches_value()));
+        assert_eq!(
+            all_hip_arches_value(),
+            "gfx1030;gfx1031;gfx1032;gfx1100;gfx1101;gfx1102;gfx1103;gfx1150;gfx1151;gfx1200;gfx1201"
+        );
+    }
+
+    #[test]
+    fn toggle_hip_arch_selection_keeps_one_orders_and_preserves_custom() {
+        let mut single = "gfx1100".to_string();
+        // 最后一项不可取消
+        toggle_hip_arch_selection(&mut single, "gfx1100");
+        assert_eq!(single, "gfx1100");
+
+        // 新增项按内置顺序插入
+        toggle_hip_arch_selection(&mut single, "gfx1201");
+        assert_eq!(single, "gfx1100;gfx1201");
+        toggle_hip_arch_selection(&mut single, "gfx1030");
+        assert_eq!(single, "gfx1030;gfx1100;gfx1201");
+        toggle_hip_arch_selection(&mut single, "gfx1100");
+        assert_eq!(single, "gfx1030;gfx1201");
+
+        // 未知自定义目标保留在末尾
+        let mut custom = "gfx1100;gfx942".to_string();
+        toggle_hip_arch_selection(&mut custom, "gfx1101");
+        assert_eq!(custom, "gfx1100;gfx1101;gfx942");
+        toggle_hip_arch_selection(&mut custom, "gfx1100");
+        assert_eq!(custom, "gfx1101;gfx942");
     }
 
     #[test]
