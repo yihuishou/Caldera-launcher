@@ -7,7 +7,7 @@
 //! - Windows 必需：Visual Studio MSVC C++ 工具链、Windows SDK（`rc.exe`）、
 //!   VS 开发者环境（`vcvars64.bat` 可自动加载，或当前进程已有 `INCLUDE` / `LIB`）；
 //! - Linux 必需：GCC / G++（≥ 13）；
-//! - 可选：ROCm / HIP SDK（`hipcc`）、Git、Python（≥ 3.12）。
+//! - 必需：ROCm / HIP SDK（`hipcc`）、Git、Python（≥ 3.12）。
 //!
 //! 探测统一以「版本命令」判定可用性：直接调用工具读取输出；版本低于文档下限时
 //! 返回 [`Probe::Outdated`]（UI 标记「版本过低」且视为必需项未满足）。
@@ -104,7 +104,7 @@ pub const ID_VS_ENV: &str = "vs-env";
 /// Linux GCC / G++ 检测项的稳定 id
 pub const ID_GCC: &str = "gcc";
 
-/// ROCm 工具包检测项的稳定 id（供 UI 判定 ROCm 编译开关组是否展示）
+/// ROCm 工具包检测项的稳定 id（供 UI 判定 ROCm / HIP SDK 相关能力是否可用）
 pub const ID_ROCM: &str = "rocm";
 
 /// Ninja 检测项的稳定 id
@@ -324,6 +324,19 @@ pub fn requirement_ids() -> Vec<(&'static str, bool)> {
         .collect()
 }
 
+/// 按当前平台检测清单校正已落盘条目的 `required` 标记。
+///
+/// 清单变更（如 Git / ROCm / Python 改为必需）后，旧配置里保存的条目在下次检测前
+/// 也能按最新清单展示必需/可选标签。
+pub fn normalize_required_entries(entries: &mut [EnvCheckEntry]) {
+    let current = requirement_ids();
+    for entry in entries {
+        if let Some((_, required)) = current.iter().find(|(id, _)| *id == entry.id) {
+            entry.required = *required;
+        }
+    }
+}
+
 /// 所有必需项是否都已找到（按已落盘的检测条目判定）。
 ///
 /// 逐个核对「当前平台清单」中的全部必需项 id：旧版本保存的结果缺少新检测项时
@@ -351,8 +364,7 @@ struct Requirement {
 /// - 必需：CPU x86-64 / AVX2、CMake（≥ 3.24）、Ninja、Clang / Clang++；
 ///   Windows 另需 VS 2022 MSVC 工具链、Windows SDK（rc.exe）、VS 开发者环境
 ///   （INCLUDE / LIB）；Linux 另需 GCC / G++（≥ 13）；
-/// - 可选：ROCm / HIP SDK、Git、Python（≥ 3.12）。
-///   GPU 工具包缺失不算必需项失败，但「开始编译」需要 ROCm / HIP SDK 可用。
+///   另需 ROCm / HIP SDK（`hipcc`）、Git、Python（≥ 3.12）。
 fn requirements() -> Vec<Requirement> {
     let mut reqs = vec![
         Requirement {
@@ -407,17 +419,17 @@ fn requirements() -> Vec<Requirement> {
 
     reqs.push(Requirement {
         key: Key::EnvCheckRocm,
-        required: false,
+        required: true,
         probe: probe_rocm,
     });
     reqs.push(Requirement {
         key: Key::EnvCheckGit,
-        required: false,
+        required: true,
         probe: probe_git,
     });
     reqs.push(Requirement {
         key: Key::EnvCheckPython,
-        required: false,
+        required: true,
         probe: probe_python,
     });
     reqs
@@ -728,8 +740,7 @@ fn probe_rocm() -> Probe {
     Probe::Missing
 }
 
-/// Python：要求 ≥ 3.12（优先 python3）；仅运行 `basalt serve` 与部分测试时需要，
-/// 纯 CLI 编译推理不依赖，故为可选项。
+/// Python：要求 ≥ 3.12；打包（pip 收集 wheels）与 `basalt serve` 运行需要，按必需项检测。
 fn probe_python() -> Probe {
     for name in ["python3", "python"] {
         let exe = resolve_tool_path(name);
@@ -973,15 +984,51 @@ mod tests {
             assert_eq!(required_key(Key::EnvCheckGcc), Some(true));
         }
 
-        // 可选：GPU 工具包 / Git / Python（文档标为可选或仅 serve 需要）
+        // 必需：GPU 工具包 / Git / Python
         for key in [Key::EnvCheckRocm, Key::EnvCheckGit, Key::EnvCheckPython] {
-            assert_eq!(required_key(key), Some(false), "{key:?} 应为可选");
+            assert_eq!(required_key(key), Some(true), "{key:?} 应为必需");
         }
 
         // 不再探测 CUDA 工具包与旧版 llama.cpp 的 RCCL / NCCL
         assert!(!has_key(Key::EnvCheckRccl));
         assert!(!has_key(Key::EnvCheckNccl));
         assert_eq!(id_to_key("cuda"), None);
+    }
+
+    #[test]
+    fn normalize_required_entries_updates_legacy_optional_flags() {
+        let mut entries = vec![
+            EnvCheckEntry {
+                id: ID_GIT.to_string(),
+                required: false,
+                found: true,
+                ..Default::default()
+            },
+            EnvCheckEntry {
+                id: ID_ROCM.to_string(),
+                required: false,
+                found: true,
+                ..Default::default()
+            },
+            EnvCheckEntry {
+                id: "python".to_string(),
+                required: false,
+                found: true,
+                ..Default::default()
+            },
+            EnvCheckEntry {
+                id: "compiler".to_string(),
+                required: true,
+                found: true,
+                ..Default::default()
+            },
+        ];
+        normalize_required_entries(&mut entries);
+        assert!(entries[0].required);
+        assert!(entries[1].required);
+        assert!(entries[2].required);
+        // 旧版未知条目保持原标记
+        assert!(entries[3].required);
     }
 
     #[test]

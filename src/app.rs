@@ -43,6 +43,8 @@ impl CalderaApp {
         if settings.schema_version == 0 {
             settings.schema_version = 2;
         }
+        // 环境检测清单变更（Git / ROCm / Python 改为必需）后校正旧配置中的必需标记
+        crate::env_check::normalize_required_entries(&mut settings.env_check_result);
 
         // 未配置根目录时尝试自动定位 Caldera 包
         if settings.caldera_root.as_os_str().is_empty() {

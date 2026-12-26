@@ -611,7 +611,7 @@ fn can_clone(env_check: &crate::env_check::EnvCheckHandle, settings: &AppSetting
         && !settings.build_branch.trim().is_empty()
 }
 
-/// 「开始编译」是否可点：环境检测必需项齐全 + 所选后端工具包可用
+/// 「开始编译」是否可点：环境检测必需项齐全（含 ROCm / HIP SDK、Git、Python）
 /// + 源码目录非空 + 非克隆中
 fn can_build(
     env_check: &crate::env_check::EnvCheckHandle,
@@ -623,7 +623,6 @@ fn can_build(
     }
     let entries = env_entries(env_check, settings);
     crate::env_check::all_required_found_entries(&entries)
-        && entry_found(&entries, crate::env_check::ID_ROCM)
         && crate::build::source_dir_ready(settings)
 }
 
@@ -973,19 +972,15 @@ mod tests {
     }
 
     #[test]
-    fn can_build_needs_required_gpu_and_source() {
+    fn can_build_needs_required_tools_and_source() {
         let env_handle = EnvCheckHandle::new();
         let clone_handle = crate::build::CloneHandle::default();
         let source_dir = std::env::temp_dir().join("llama_launcher_can_build_probe");
         let _ = std::fs::remove_dir_all(&source_dir);
         std::fs::create_dir_all(&source_dir).unwrap();
 
-        let mut entries = required_entries(true);
-        entries.push(EnvCheckEntry {
-            id: crate::env_check::ID_ROCM.to_string(),
-            found: true,
-            ..Default::default()
-        });
+        // required_entries 现包含 ROCm / Git / Python（均为必需）
+        let entries = required_entries(true);
         let mut settings = AppSettings {
             env_check_result: entries,
             build_work_dir: source_dir.display().to_string(),
@@ -1003,6 +998,7 @@ mod tests {
 
         settings.env_check_result.push(EnvCheckEntry {
             id: crate::env_check::ID_ROCM.to_string(),
+            required: true,
             found: true,
             ..Default::default()
         });
@@ -1021,6 +1017,7 @@ mod tests {
             },
             EnvCheckEntry {
                 id: crate::env_check::ID_ROCM.to_string(),
+                required: true,
                 found: true,
                 ..Default::default()
             },
@@ -1041,7 +1038,7 @@ mod tests {
     }
 
     #[test]
-    fn can_build_requires_rocm_even_with_legacy_env_entries() {
+    fn can_build_requires_rocm_entry() {
         let env_handle = EnvCheckHandle::new();
         let clone_handle = crate::build::CloneHandle::default();
         let source_dir = std::env::temp_dir().join("llama_launcher_can_build_rocm_probe");
@@ -1049,8 +1046,13 @@ mod tests {
         std::fs::create_dir_all(&source_dir).unwrap();
         std::fs::write(source_dir.join("CMakeLists.txt"), "").unwrap();
 
+        // 缺少 ROCm（现为必需项）时不可编译，即使其余必需项齐全
+        let entries: Vec<EnvCheckEntry> = required_entries(true)
+            .into_iter()
+            .filter(|e| e.id != crate::env_check::ID_ROCM)
+            .collect();
         let settings = AppSettings {
-            env_check_result: required_entries(true),
+            env_check_result: entries,
             build_work_dir: source_dir.display().to_string(),
             ..Default::default()
         };

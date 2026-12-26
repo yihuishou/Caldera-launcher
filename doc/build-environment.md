@@ -28,9 +28,11 @@
 | CMake | ≥ 3.24 | 4.3.0-rc2 | 配置与构建 |
 | Ninja | 必需（预设默认生成器） | 1.13.2 | 构建执行 |
 | Visual Studio 2022 | MSVC 19.44 左右，含 C++ 工具链与 Windows SDK | VS 2022 Professional 17.12 / MSVC 14.42.34433 / Windows SDK 10.0.26100.0 | 提供 MSVC 头文件、库、`rc.exe`、`link.exe` 等 Windows 构建依赖 |
-| ROCm / HIP SDK | ROCm 6.3+ / 7.x，含 `hipcc`、clang、`hip` / `hipblas` / `hipblaslt` 的 CMake 包 | ROCm 7.17.26434（HIP 7.17.26434），安装于 `C:\ROCm`，AMD clang 24.0.0git | HIP 编译器、运行时与库 |
-| Git | 可选（获取源码） | 2.55.0 | 版本管理 |
-| Python | 3.12+ | 3.12 / 3.13 | 仅运行 `basalt serve` 服务端与部分测试时需要；纯 CLI 编译推理不需要 |
+| ROCm / HIP SDK | 必需，ROCm 6.3+ / 7.x，含 `hipcc`、clang、`hip` / `hipblas` / `hipblaslt` 的 CMake 包 | ROCm 7.17.26434（HIP 7.17.26434），安装于 `C:\ROCm`，AMD clang 24.0.0git | HIP 编译器、运行时与库 |
+| Git | 必需（克隆 / 更新源码） | 2.55.0 | 版本管理 |
+| Python | 必需，3.12+ | 3.12 / 3.13 | 内嵌 Python 打包（pip 收集 wheels）与 `basalt serve` 服务端、部分测试 |
+
+> 启动器「环境检测」将 CMake、Ninja、Clang、Visual Studio / Windows SDK、ROCm / HIP SDK、Git、Python（≥ 3.12）全部按必需项校验；任一项缺失或版本过低都会禁用「开始编译」。
 
 ### 关键要求
 
