@@ -36,14 +36,14 @@ jobs:
           Write-Host "检测到版本号: $version"
 
           New-Item -ItemType Directory -Path "dist" -Force
-          $exeName = "llama_cpp_launcher_v${version}.exe"
-          Copy-Item "target/release/llama_cpp_launcher.exe" -Destination "dist/$exeName"
+          $exeName = "caldera_launcher_v${version}.exe"
+          Copy-Item "target/release/caldera_launcher.exe" -Destination "dist/$exeName"
           Write-Host "已重命名为: $exeName"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: llama-cpp-launcher-windows
+          name: caldera-launcher-windows
           path: dist/
 
   build-windows-arm64:
@@ -73,14 +73,14 @@ jobs:
           Write-Host "检测到版本号: $version"
 
           New-Item -ItemType Directory -Path "dist" -Force
-          $exeName = "llama_cpp_launcher_v${version}_arm64.exe"
-          Copy-Item "target/aarch64-pc-windows-msvc/release/llama_cpp_launcher.exe" -Destination "dist/$exeName"
+          $exeName = "caldera_launcher_v${version}_arm64.exe"
+          Copy-Item "target/aarch64-pc-windows-msvc/release/caldera_launcher.exe" -Destination "dist/$exeName"
           Write-Host "已重命名为: $exeName"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: llama-cpp-launcher-windows-arm64
+          name: caldera-launcher-windows-arm64
           path: dist/
 
 #   build-linux:
@@ -125,7 +125,7 @@ jobs:
 #       - name: Verify GLIBC ABI ceiling (≤ 2.35)
 #         run: |
 #           set -euo pipefail
-#           BIN="target/${{ matrix.target }}/release/llama_cpp_launcher"
+#           BIN="target/${{ matrix.target }}/release/caldera_launcher"
 #           MAX_GLIBC=$(strings "$BIN" \
 #             | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' \
 #             | sed 's/^GLIBC_//' \
@@ -146,25 +146,25 @@ jobs:
 #
 #           mkdir -p dist
 #
-#           ARCHIVE_NAME="llama_cpp_launcher_v${VERSION}_linux_${{ matrix.arch }}"
+#           ARCHIVE_NAME="caldera_launcher_v${VERSION}_linux_${{ matrix.arch }}"
 #
 #           # 包内二进制使用固定文件名：桌面快捷方式 / XDG autostart 里存的是
 #           # Exec=<绝对路径>，若二进制名带版本号，每次升级后旧路径都会失效。
 #           # 版本号只体现在压缩包名上，解压覆盖后快捷方式始终有效。
-#           cp "target/${{ matrix.target }}/release/llama_cpp_launcher" "dist/llama-cpp-launcher"
-#           chmod +x "dist/llama-cpp-launcher"
+#           cp "target/${{ matrix.target }}/release/caldera_launcher" "dist/caldera-launcher"
+#           chmod +x "dist/caldera-launcher"
 #
 #           # 创建 tar.gz
 #           cd dist
-#           tar czf "${ARCHIVE_NAME}.tar.gz" "llama-cpp-launcher"
-#           rm "llama-cpp-launcher"
+#           tar czf "${ARCHIVE_NAME}.tar.gz" "caldera-launcher"
+#           rm "caldera-launcher"
 #
-#           echo "已创建: ${ARCHIVE_NAME}.tar.gz（包内二进制名: llama-cpp-launcher）"
+#           echo "已创建: ${ARCHIVE_NAME}.tar.gz（包内二进制名: caldera-launcher）"
 #
 #       - name: Upload artifact
 #         uses: actions/upload-artifact@v4
 #         with:
-#           name: llama-cpp-launcher-linux-${{ matrix.arch }}
+#           name: caldera-launcher-linux-${{ matrix.arch }}
 #           path: dist/
 #
 #   build-macos:
@@ -193,13 +193,13 @@ jobs:
 #           VERSION=$(awk -F '"' '/^\[package\]/ {p=1} p && /^version/ {print $2; exit}' Cargo.toml | tr -d '\n\r')
 #           echo "检测到版本号: $VERSION"
 #
-#           APP_NAME="LlamaLauncher"
+#           APP_NAME="CalderaLauncher"
 #           APP_DIR="dist/${APP_NAME}.app"
 #           mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
 #
 #           # 可执行文件
-#           cp "target/${{ matrix.target }}/release/llama_cpp_launcher" "${APP_DIR}/Contents/MacOS/llama_cpp_launcher"
-#           chmod +x "${APP_DIR}/Contents/MacOS/llama_cpp_launcher"
+#           cp "target/${{ matrix.target }}/release/caldera_launcher" "${APP_DIR}/Contents/MacOS/caldera_launcher"
+#           chmod +x "${APP_DIR}/Contents/MacOS/caldera_launcher"
 #
 #           # Info.plist（应用名/标识/版本，与主程序 app_id 保持一致）
 #           cat > "${APP_DIR}/Contents/Info.plist" << PLIST
@@ -207,12 +207,12 @@ jobs:
 #           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 #           <plist version="1.0">
 #           <dict>
-#             <key>CFBundleName</key><string>Llama Launcher</string>
-#             <key>CFBundleDisplayName</key><string>Llama Launcher</string>
-#             <key>CFBundleIdentifier</key><string>com.yihuishou.llama_cpp_launcher</string>
+#             <key>CFBundleName</key><string>Caldera Launcher</string>
+#             <key>CFBundleDisplayName</key><string>Caldera Launcher</string>
+#             <key>CFBundleIdentifier</key><string>com.yihuishou.caldera_launcher</string>
 #             <key>CFBundleVersion</key><string>${VERSION}</string>
 #             <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-#             <key>CFBundleExecutable</key><string>llama_cpp_launcher</string>
+#             <key>CFBundleExecutable</key><string>caldera_launcher</string>
 #             <key>CFBundlePackageType</key><string>APPL</string>
 #             <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 #             <key>LSMinimumSystemVersion</key><string>11.0</string>
@@ -222,7 +222,7 @@ jobs:
 #           PLIST
 #
 #           # ditto 打包成 zip，保留可执行权限与 .app 目录结构
-#           ZIP_NAME="llama_cpp_launcher_v${VERSION}_macos_${{ matrix.arch }}.app.zip"
+#           ZIP_NAME="caldera_launcher_v${VERSION}_macos_${{ matrix.arch }}.app.zip"
 #           ditto -c -k --keepParent "${APP_DIR}" "dist/${ZIP_NAME}"
 #           rm -rf "${APP_DIR}"
 #
@@ -231,7 +231,7 @@ jobs:
 #       - name: Upload artifact
 #         uses: actions/upload-artifact@v4
 #         with:
-#           name: llama-cpp-launcher-macos-${{ matrix.arch }}
+#           name: caldera-launcher-macos-${{ matrix.arch }}
 #           path: dist/
 
   release:
@@ -246,37 +246,37 @@ jobs:
       - name: Download Windows artifact
         uses: actions/download-artifact@v4
         with:
-          name: llama-cpp-launcher-windows
+          name: caldera-launcher-windows
           path: dist/
 
       - name: Download Windows ARM64 artifact
         uses: actions/download-artifact@v4
         with:
-          name: llama-cpp-launcher-windows-arm64
+          name: caldera-launcher-windows-arm64
           path: dist/
 #
 #       - name: Download Linux x86_64 artifact
 #         uses: actions/download-artifact@v4
 #         with:
-#           name: llama-cpp-launcher-linux-x86_64
+#           name: caldera-launcher-linux-x86_64
 #           path: dist/
 #
 #       - name: Download Linux aarch64 artifact
 #         uses: actions/download-artifact@v4
 #         with:
-#           name: llama-cpp-launcher-linux-aarch64
+#           name: caldera-launcher-linux-aarch64
 #           path: dist/
 #
 #       - name: Download macOS x86_64 artifact
 #         uses: actions/download-artifact@v4
 #         with:
-#           name: llama-cpp-launcher-macos-x86_64
+#           name: caldera-launcher-macos-x86_64
 #           path: dist/
 #
 #       - name: Download macOS ARM64 artifact
 #         uses: actions/download-artifact@v4
 #         with:
-#           name: llama-cpp-launcher-macos-arm64
+#           name: caldera-launcher-macos-arm64
 #           path: dist/
 
 
