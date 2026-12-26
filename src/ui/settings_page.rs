@@ -1,7 +1,7 @@
-//! 设置页：外观 / 语言 / 日志 / 运行时体检 / 配置迁移 / 关于与更新。
+//! 设置页：外观 / 语言 / 日志 / 运行时体检 / 配置 / 关于与更新。
 
 use crate::caldera::runtime::{self, RuntimeInfo};
-use crate::config::settings::{AppSettings, LEGACY_CONFIG_FILE};
+use crate::config::settings::AppSettings;
 use crate::theme::{AccentTheme, Palette};
 use crate::ui::common::{muted, tr};
 use crate::ui::widgets::{
@@ -217,10 +217,10 @@ pub fn render(
     action.tops.push(r.min.y);
     ui.add_space(18.0);
 
-    // ── 配置与迁移 ──
+    // ── 配置 ──
     let (r, _) = figma_card(
         ui,
-        &tr(zh, "配置与迁移", "Config & migration"),
+        &tr(zh, "配置", "Config"),
         pal,
         card_w,
         |ui| {
@@ -230,16 +230,6 @@ pub fn render(
                 format!(
                     "{}: caldera_launcher_settings.json",
                     tr(zh, "当前配置", "Current config"),
-                ),
-            );
-            ui.add_space(6.0);
-            muted(
-                ui,
-                pal,
-                format!(
-                    "{}: {LEGACY_CONFIG_FILE}（{}）",
-                    tr(zh, "兼容读取旧配置", "Legacy settings read"),
-                    tr(zh, "llama.cpp 启动器配置", "llama.cpp launcher settings"),
                 ),
             );
             ui.add_space(6.0);

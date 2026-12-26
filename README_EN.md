@@ -12,8 +12,6 @@ Caldera Launcher is a lightweight desktop launcher built with Rust for managing 
 
 The UI is custom-drawn with eframe/egui 0.38 in a Figma 3.0 workbench style (left navigation + top capsule anchors + right telemetry and start/stop rail), supporting a service lifecycle with a `/health` state machine, registry-driven parameter configuration, presets, live hardware telemetry, real-time logs, and a Chinese/English interface.
 
-> This project was reworked from the original llama.cpp launcher. On first launch it tries to read common fields from the legacy `llama_cpp_launcher_settings.json`; old llama.cpp parameters no longer take effect.
-
 ✨ **Features**
 
 - 🎨 **Figma 3.0 style custom-drawn GUI**: workbench shell (left module navigation + preset dropdown, top fading title and capsule anchors, right telemetry and start/stop rail, custom scrollbar, toasts); dark / light / follow-system themes; 6 accent colors; spring transitions; SVG vector icons (no icon font dependency)
@@ -152,7 +150,7 @@ This project is licensed under the [MIT License](LICENSE) — see the LICENSE fi
 ```
 src/
 ├── main.rs            # Entry: logger, --updater-switch, --check, --minimized, borderless transparent window, embedded icon
-├── app.rs             # CalderaApp: config load/migration, preset auto-apply, system theme following, routing, log file toggle, check/update/exit
+├── app.rs             # CalderaApp: config load, preset auto-apply, system theme following, routing, log file toggle, check/update/exit
 ├── theme.rs           # Figma 3.0 palettes (dark/light), 6 accent themes, font installation, gradient painting
 ├── motion.rs          # Animation primitives: critically damped spring, cubic bezier easing, color lerp
 ├── icons.rs           # SVG path parsing & rasterized icon cache (zero icon-font dependency)
@@ -167,7 +165,7 @@ src/
 │   ├── params.rs      # Parameter registry (14 groups + defaults/types/ranges/validation) and CLI argument builder
 │   └── health.rs      # /health response parsing and probing (loaded/loading/percent/swap)
 ├── config/
-│   └── settings.rs    # AppSettings, Preset, config persistence/legacy migration and defaults
+│   └── settings.rs    # AppSettings, Preset, config persistence and defaults
 ├── engine/
 │   └── server.rs      # ServerManager: basalt serve lifecycle, log capture, /health state machine, graceful stop/process-tree reap
 ├── ui/                # GUI views and panels (Figma 3.0 custom-drawn)
@@ -182,7 +180,7 @@ src/
 │   ├── command_page.rs         # Launch command preview and parameter notes
 │   ├── build_panel.rs          # Build page: env check, source fetch, CMake options, build and package actions
 │   ├── build_logs_page.rs      # Build logs page
-│   ├── settings_page.rs        # Settings page: launcher/appearance/runtime check/config migration/about & updates
+│   ├── settings_page.rs        # Settings page: launcher/appearance/runtime check/config/about & updates
 │   ├── search_index.rs         # Global cross-page fuzzy search index
 │   ├── common.rs               # Shared drawing helpers (text/progress bar/status chip/open URL)
 │   ├── widgets.rs              # Figma 3.0 base widget library (inputs/toggles/chip groups/cards/scrollbar, etc.)

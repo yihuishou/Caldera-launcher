@@ -70,20 +70,14 @@ fn init_logger() {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
 
-    // 新配置优先；旧 llama.cpp 配置作为迁移回退
+    // 从配置文件读取日志开关
     let mut log_enabled = false;
-    for name in [
-        "caldera_launcher_settings.json",
-        "llama_cpp_launcher_settings.json",
-    ] {
-        let p = exe_dir.join(name);
-        if p.exists() {
-            if let Ok(content) = std::fs::read_to_string(&p) {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
-                    log_enabled = v.get("log_to_file").and_then(|b| b.as_bool()).unwrap_or(false);
-                }
+    let p = exe_dir.join("caldera_launcher_settings.json");
+    if p.exists() {
+        if let Ok(content) = std::fs::read_to_string(&p) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
+                log_enabled = v.get("log_to_file").and_then(|b| b.as_bool()).unwrap_or(false);
             }
-            break;
         }
     }
 

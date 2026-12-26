@@ -177,7 +177,7 @@ impl NavPage {
             (Self::BuildLogs, false) => &["Build Logs"],
             (Self::Mcp, true) => &["MCP 设置", "MCP 服务器"],
             (Self::Mcp, false) => &["MCP Settings", "MCP Servers"],
-            (Self::Settings, true) => &["启动器", "外观与主题", "运行时体检", "配置迁移", "关于与更新"],
+            (Self::Settings, true) => &["启动器", "外观与主题", "运行时体检", "配置", "关于与更新"],
             (Self::Settings, false) => &["Launcher", "Appearance", "Runtime", "Config", "About"],
         }
     }

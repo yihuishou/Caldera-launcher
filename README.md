@@ -12,8 +12,6 @@ Caldera Launcher 是一个用 Rust 构建的轻量级桌面启动器，用于管
 
 界面基于 eframe/egui 0.38 自绘（Figma 3.0 工作台风格：左侧导航 + 顶部胶囊锚点 + 右侧遥测与启停栏），支持服务生命周期与 `/health` 健康状态机、参数注册表驱动的可视化配置、预设管理、实时硬件监控、实时日志与中英文界面。
 
-> 本项目由原 llama.cpp 启动器改造而来。首次启动会尝试兼容读取旧版 `llama_cpp_launcher_settings.json` 的公共字段，旧 llama.cpp 参数不再生效。
-
 ✨ **有什么特点？**
 
 - 🎨 **Figma 3.0 风格自绘 GUI**：工作台壳层（左侧模块导航 + 预设下拉、顶部渐隐标题与胶囊锚点、右侧遥测与启停栏、自定义滚动条、Toast）；深色/浅色/跟随系统主题；6 套主题色；弹簧过渡动效；SVG 矢量图标（不依赖图标字体）
@@ -152,7 +150,7 @@ cargo clippy
 ```
 src/
 ├── main.rs            # 入口：logger、--updater-switch、--check、--minimized、无边框透明窗口、内嵌图标
-├── app.rs             # CalderaApp：配置加载/迁移、预设自动应用、主题跟随系统、路由、日志落盘、自检/更新/退出
+├── app.rs             # CalderaApp：配置加载、预设自动应用、主题跟随系统、路由、日志落盘、自检/更新/退出
 ├── theme.rs           # Figma 3.0 调色板（深/浅色）、6 套主题色、字体安装、渐变绘制
 ├── motion.rs          # 动画原语：临界阻尼弹簧、三次贝塞尔缓动、颜色插值
 ├── icons.rs           # SVG 路径解析与光栅化图标缓存（零图标字体依赖）
@@ -167,7 +165,7 @@ src/
 │   ├── params.rs      # 参数注册表（14 分组 + 默认值/类型/范围/校验）与命令行拼接
 │   └── health.rs      # /health 响应解析与状态探测（loaded/loading/percent/swap）
 ├── config/
-│   └── settings.rs    # AppSettings、Preset、配置读写/旧配置迁移与默认值
+│   └── settings.rs    # AppSettings、Preset、配置读写与默认值
 ├── engine/
 │   └── server.rs      # ServerManager：basalt serve 生命周期、日志采集、/health 状态机、优雅停止/进程树回收
 ├── ui/                # GUI 视图与面板（Figma 3.0 自绘）
@@ -182,7 +180,7 @@ src/
 │   ├── command_page.rs         # 启动命令预览与参数说明
 │   ├── build_panel.rs          # 编译页：环境检测、源码拉取、CMake 选项、编译与打包入口
 │   ├── build_logs_page.rs      # 编译日志页
-│   ├── settings_page.rs        # 设置页：启动器/外观与主题/运行时体检/配置迁移/关于与更新
+│   ├── settings_page.rs        # 设置页：启动器/外观与主题/运行时体检/配置/关于与更新
 │   ├── search_index.rs         # 全局跨页模糊搜索索引
 │   ├── common.rs               # 公共文本/进度条/状态标签/打开链接等绘制辅助
 │   ├── widgets.rs              # Figma 3.0 基础控件库（输入框/开关/芯片组/卡片/滚动条等）

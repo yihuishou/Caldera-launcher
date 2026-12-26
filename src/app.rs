@@ -40,9 +40,6 @@ impl CalderaApp {
     pub fn new(cc: &eframe::CreationContext<'_>, start_minimized: bool) -> Self {
         let settings_manager = SettingsManager::new();
         let mut settings = settings_manager.load().unwrap_or_default();
-        if settings.schema_version == 0 {
-            settings.schema_version = 2;
-        }
         // 环境检测清单变更（Git / ROCm / Python 改为必需）后校正旧配置中的必需标记
         crate::env_check::normalize_required_entries(&mut settings.env_check_result);
 

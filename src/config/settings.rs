@@ -7,8 +7,6 @@ use crate::env_check::EnvCheckEntry;
 use crate::caldera::params::ParamMap;
 
 const CONFIG_FILE: &str = "caldera_launcher_settings.json";
-/// 旧 llama.cpp 启动器配置文件名：仅用于首次启动时读取迁移，之后写入新文件名。
-pub const LEGACY_CONFIG_FILE: &str = "llama_cpp_launcher_settings.json";
 
 /// llama.cpp server 发行版类型
 ///
@@ -516,7 +514,6 @@ fn default_rocm_gpu_target() -> String {
 
 // 源码编译配置默认值
 pub(crate) const DEFAULT_BUILD_GIT_REPO: &str = "https://github.com/yassinsolim/caldera";
-const LEGACY_BUILD_GIT_REPO: &str = "https://github.com/ggml-org/llama.cpp.git";
 
 fn default_build_git_repo() -> String {
     DEFAULT_BUILD_GIT_REPO.to_string()
@@ -524,16 +521,6 @@ fn default_build_git_repo() -> String {
 
 fn default_build_branch() -> String {
     "main".to_string()
-}
-
-/// 旧默认仓库地址（llama.cpp）迁移为 Caldera 源码仓库；旧默认分支 `master` 同步改为 `main`
-fn migrate_legacy_build_repo(settings: &mut AppSettings) {
-    if settings.build_git_repo.trim() == LEGACY_BUILD_GIT_REPO {
-        settings.build_git_repo = default_build_git_repo();
-        if settings.build_branch.trim() == "master" {
-            settings.build_branch = default_build_branch();
-        }
-    }
 }
 
 /// 默认勾选的 CMake 构建开关（依据 cmake-options.md §1.3，Caldera / basalt 0.7.3）。
@@ -3622,7 +3609,7 @@ impl AppSettings {
     }
 
     /// 生成"当前启用的 MCP 配置文件"并返回其路径
-    /// （写入 launcher exe 同目录 `mcp_servers.json`，与 llama_cpp_launcher_settings.json 同级）。
+    /// （写入 launcher exe 同目录 `mcp_servers.json`，与 caldera_launcher_settings.json 同级）。
     /// 无启用 server 或生成失败时返回 None（不拼接参数）。
     pub fn write_effective_mcp_config(&self) -> Option<PathBuf> {
         let out = self.build_effective_mcp_json()?;
@@ -3728,28 +3715,12 @@ impl SettingsManager {
 
     pub fn load(&self) -> Result<AppSettings, String> {
         let path = self.config_dir.join(CONFIG_FILE);
-        let legacy = self.config_dir.join(LEGACY_CONFIG_FILE);
-        let (source, migrated) = if path.exists() {
-            (path, false)
-        } else if legacy.exists() {
-            log::info!("[settings] 读取旧 llama.cpp 启动器配置并迁移为 Caldera 配置");
-            (legacy, true)
-        } else {
+        if !path.exists() {
             return Ok(AppSettings::default());
-        };
-        let content = fs::read_to_string(&source).map_err(|e| format!("读取配置失败: {}", e))?;
-        let mut settings: AppSettings =
-            serde_json::from_str(&content).map_err(|e| format!("解析配置失败: {}", e))?;
-        migrate_legacy_build_repo(&mut settings);
-        let was_legacy = settings.schema_version == 0;
-        if was_legacy || migrated {
-            settings.schema_version = 2;
-            // 旧配置不覆盖新文件；下次保存时写入 caldera_launcher_settings.json
-            let _ = self.save(&settings);
-            log::info!(
-                "[settings] 迁移完成：schema_version=2（原 llama.cpp 参数已忽略，保留 host/port/model/主题等公共字段）"
-            );
         }
+        let content = fs::read_to_string(&path).map_err(|e| format!("读取配置失败: {}", e))?;
+        let settings: AppSettings =
+            serde_json::from_str(&content).map_err(|e| format!("解析配置失败: {}", e))?;
         Ok(settings)
     }
 
@@ -4197,17 +4168,6 @@ mod tests {
         assert!(settings.build_effective_mcp_json().is_none());
     }
 
-    /// 旧配置兼容：缺少 MCP 字段的配置反序列化后为默认值
-    #[test]
-    fn mcp_settings_default_compat() {
-        let json = r#"{"server_path":"","host":"127.0.0.1","port":9931,"parallel_slots":1,"model_path":"","mmproj_path":"","temperature":0.8,"top_p":0.95,"top_k":40,"repeat_penalty":1.1,"presence_penalty":0.0,"kv_offload":false,"cache_type_k":"f16","cache_type_v":"f16","kv_mlock":false,"kv_mmap":true,"kv_unified":false,"gpu_layers_mode":"cpu","split_mode":"none","tensor_split":"","cpu_moe":false,"n_cpu_moe":0,"rpc_server_path":"","rpc_host":"127.0.0.1","rpc_port":50052,"rpc_threads":8,"rpc_device":"","rpc_cache":false,"verbose":false}"#;
-        let settings: AppSettings = serde_json::from_str(json).expect("旧格式配置应可反序列化");
-        assert!(!settings.mcp_enabled);
-        assert!(settings.mcp_config_json.is_empty());
-        assert!(settings.mcp_server_states.is_empty());
-        assert!(settings.build_effective_mcp_json().is_none());
-    }
-
     /// 默认勾选的开关名必须都在 build.rs 的清单内（防止清单改名后默认值变成无效项）
     #[test]
     fn build_cmake_options_defaults_are_all_in_catalog() {
@@ -4250,29 +4210,10 @@ mod tests {
     }
 
     #[test]
-    fn build_repo_defaults_to_caldera_and_migrates_legacy_llama_repo() {
+    fn build_repo_defaults_to_caldera() {
         let defaults = AppSettings::default();
         assert_eq!(defaults.build_git_repo, "https://github.com/yassinsolim/caldera");
         assert_eq!(defaults.build_branch, "main");
-
-        let mut legacy = AppSettings {
-            build_git_repo: "https://github.com/ggml-org/llama.cpp.git".to_string(),
-            build_branch: "master".to_string(),
-            ..Default::default()
-        };
-        migrate_legacy_build_repo(&mut legacy);
-        assert_eq!(legacy.build_git_repo, defaults.build_git_repo);
-        assert_eq!(legacy.build_branch, "main");
-
-        // 用户自定义仓库/分支不被改动
-        let mut custom = AppSettings {
-            build_git_repo: "https://example.com/custom.git".to_string(),
-            build_branch: "master".to_string(),
-            ..Default::default()
-        };
-        migrate_legacy_build_repo(&mut custom);
-        assert_eq!(custom.build_git_repo, "https://example.com/custom.git");
-        assert_eq!(custom.build_branch, "master");
     }
 
     #[test]
