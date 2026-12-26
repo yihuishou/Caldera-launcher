@@ -533,6 +533,62 @@ pub const BASALT_BUILTIN_MODELS: &[&str] = &[
     "museglimmer",
 ];
 
+/// `BASALT_MODELS` 是否取字面量 `all`（大小写不敏感）
+pub fn models_is_all(value: &str) -> bool {
+    value.trim().eq_ignore_ascii_case("all")
+}
+
+/// 解析 `BASALT_MODELS` 中已选的已知架构 id（按内置顺序；`all` 或空返回空列表）
+pub fn selected_models(value: &str) -> Vec<&'static str> {
+    if models_is_all(value) {
+        return Vec::new();
+    }
+    let chosen: Vec<String> = value
+        .split([';', ','])
+        .map(|part| part.trim().to_ascii_lowercase())
+        .filter(|part| !part.is_empty())
+        .collect();
+    BASALT_BUILTIN_MODELS
+        .iter()
+        .copied()
+        .filter(|model| chosen.iter().any(|c| c == model))
+        .collect()
+}
+
+/// 芯片组中某架构是否点亮（`all` 视为全选）
+pub fn is_model_selected(value: &str, model: &str) -> bool {
+    models_is_all(value) || selected_models(value).contains(&model)
+}
+
+/// 点击芯片切换架构选择：`all` 先展开为全部内置架构再增删；至少保留一项；全选归一为 `all`
+pub fn toggle_model_selection(value: &mut String, model: &str) {
+    if !BASALT_BUILTIN_MODELS.contains(&model) {
+        return;
+    }
+    let mut current: Vec<&'static str> = if models_is_all(value) {
+        BASALT_BUILTIN_MODELS.to_vec()
+    } else {
+        selected_models(value)
+    };
+    if let Some(pos) = current.iter().position(|m| *m == model) {
+        if current.len() <= 1 {
+            return;
+        }
+        current.remove(pos);
+    } else {
+        current = BASALT_BUILTIN_MODELS
+            .iter()
+            .copied()
+            .filter(|m| *m == model || current.contains(m))
+            .collect();
+    }
+    if current.len() == BASALT_BUILTIN_MODELS.len() {
+        *value = "all".to_string();
+    } else {
+        *value = current.join(";");
+    }
+}
+
 /// HIP 后端可用的构建开关：(`-D` 后面的参数, 说明 i18n 键)。上游默认 OFF，勾选即拼 `-D<NAME>=ON`。
 /// 上游的 `PEER_ADA` / `PEER_AMPERE` / `BASALT_NVTX` 仅对 CUDA 后端生效，HIP 下不提供（见 cmake-options.md §1.3）
 pub const CMAKE_OPTIONS: &[(&str, Key)] = &[
@@ -1158,6 +1214,47 @@ mod tests {
         assert!(!joined.contains("GGML_"));
         assert!(!joined.contains("LLAMA_"));
         assert!(!joined.contains("CMAKE_CUDA_ARCHITECTURES"));
+    }
+
+    #[test]
+    fn model_selection_helpers_parse_all_lists_and_missing() {
+        assert!(models_is_all(" all "));
+        assert!(!models_is_all("qwen4exp"));
+        assert!(selected_models("all").is_empty());
+        assert_eq!(
+            selected_models("gemma4; qwen4exp,gemma4;unknown"),
+            vec!["qwen4exp", "gemma4"]
+        );
+        assert!(is_model_selected("all", "qwen4exp"));
+        assert!(!is_model_selected("", "qwen4exp"));
+        assert!(is_model_selected("qwen4exp;gemma4", "gemma4"));
+        assert!(!is_model_selected("qwen4exp;gemma4", "qwen35"));
+    }
+
+    #[test]
+    fn toggle_model_selection_expands_all_and_keeps_builtin_order() {
+        let mut value = "all".to_string();
+        // 从 all 取消一项 → 展开为其余 10 项（保持内置顺序）
+        toggle_model_selection(&mut value, "qwen4exp");
+        assert_eq!(
+            value,
+            "deepseek41;qwen35;qwen35moe;hy4flash;inkling2;ernie55;gemma4;glm5next;mistral5;museglimmer"
+        );
+        // 加回后全选归一为 all
+        toggle_model_selection(&mut value, "qwen4exp");
+        assert_eq!(value, "all");
+
+        // 最后一项不可取消
+        let mut single = "gemma4".to_string();
+        toggle_model_selection(&mut single, "gemma4");
+        assert_eq!(single, "gemma4");
+
+        // 新增项按内置顺序插入
+        let mut few = "glm5next;qwen4exp".to_string();
+        toggle_model_selection(&mut few, "gemma4");
+        assert_eq!(few, "qwen4exp;gemma4;glm5next");
+        toggle_model_selection(&mut few, "gemma4");
+        assert_eq!(few, "qwen4exp;glm5next");
     }
 
     #[test]

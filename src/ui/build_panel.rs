@@ -575,19 +575,48 @@ fn render_cmake_options(
             ui.set_width(col_w);
             widgets::figma_field_header(ui, i18n::t(i18n::Key::BuildModels, lang), None, pal);
             ui.add_space(6.0);
-            widgets::figma_input_box(
+            let mut chips: Vec<(&str, bool)> =
+                Vec::with_capacity(crate::build::BASALT_BUILTIN_MODELS.len() + 1);
+            chips.push((
+                i18n::t(i18n::Key::BuildModelsAll, lang),
+                crate::build::models_is_all(&settings.build_basalt_models),
+            ));
+            for &model in crate::build::BASALT_BUILTIN_MODELS {
+                chips.push((
+                    model,
+                    crate::build::is_model_selected(&settings.build_basalt_models, model),
+                ));
+            }
+            if let Some(idx) = widgets::figma_chip_group(
                 ui,
-                ui.id().with("build_basalt_models"),
-                &mut settings.build_basalt_models,
-                col_w,
-                "all",
+                ui.id().with("build_basalt_models_chips"),
+                &chips,
                 pal,
-            );
+            ) {
+                if idx == 0 {
+                    settings.build_basalt_models = "all".to_string();
+                } else {
+                    crate::build::toggle_model_selection(
+                        &mut settings.build_basalt_models,
+                        crate::build::BASALT_BUILTIN_MODELS[idx - 1],
+                    );
+                }
+            }
             ui.add_space(6.0);
             ui.label(
-                RichText::new(crate::build::BASALT_BUILTIN_MODELS.join(", "))
+                RichText::new(i18n::t(i18n::Key::BuildModelsHint, lang))
                     .size(11.5)
                     .color(pal.text_dim),
+            );
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(format!(
+                    "BASALT_MODELS={}",
+                    settings.build_basalt_models.trim()
+                ))
+                .monospace()
+                .size(11.5)
+                .color(pal.text_dim),
             );
         });
     });
