@@ -82,7 +82,7 @@ fn log_prefix(level: LogLevel) -> &'static str {
 ///
 /// 内存为 VecDeque 环形缓冲，容量 [`MAX_LOG_LINES`]，超限丢弃最旧行（同 server/rpc）；
 /// 克隆句柄与编译句柄各持一个克隆，指向同一缓冲，因此「编译日志」面板能看到两条链路的输出。
-/// 编译开始后额外同步写入 `logs/build-*.log` 完整文件（不受内存行数上限限制）。
+/// 编译开始后额外同步写入 `<caldera-source-code>/build-logs/build-*.log` 完整文件（不受内存行数上限限制）。
 #[derive(Clone, Default)]
 pub struct BuildLog {
     inner: Arc<Mutex<BuildLogInner>>,
@@ -879,7 +879,7 @@ pub struct BuildStatus {
     pub state: BuildState,
     /// 进行中的阶段；非进行中为 None
     pub phase: Option<BuildPhase>,
-    /// 本次编译日志文件路径（`logs/build-*.log`；创建失败时为 None）
+    /// 本次编译日志文件路径（`<caldera-source-code>/build-logs/build-*.log`；创建失败时为 None）
     pub log_path: Option<PathBuf>,
 }
 
@@ -917,7 +917,7 @@ impl BuildHandle {
         }
         self.cancel.store(false, Ordering::SeqCst);
 
-        // 每次编译开启新的日志会话：清空内存缓冲并新建 logs/build-*.log
+        // 每次编译开启新的日志会话：清空内存缓冲并新建 <caldera-source-code>/build-logs/build-*.log
         self.log.clear();
         let log_path = match build_log_file_path() {
             Some(path) => match self.log.start_file(&path) {
@@ -1000,10 +1000,9 @@ impl Drop for BuildHandle {
     }
 }
 
-/// 编译日志文件路径：`<程序目录>/logs/build-YYYYMMDD-HHMMSS.log`
+/// 编译日志文件路径：`<程序目录>/caldera-source-code/build-logs/build-YYYYMMDD-HHMMSS.log`
 fn build_log_file_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?.join("logs");
+    let dir = source_code_dir()?.join("build-logs");
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     Some(dir.join(format!("build-{stamp}.log")))
 }
@@ -1222,6 +1221,16 @@ fn stream_lines(pipe: impl Read, log: &BuildLog) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_log_file_lives_in_caldera_source_build_logs_dir() {
+        let log_path = build_log_file_path().expect("应能生成日志路径");
+        let parent = log_path.parent().expect("日志路径应有父目录");
+        assert_eq!(parent.file_name().unwrap(), "build-logs");
+        assert_eq!(parent.parent().unwrap().file_name().unwrap(), SOURCE_DIR_NAME);
+        let name = log_path.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("build-") && name.ends_with(".log"), "{name}");
+    }
 
     #[test]
     fn build_log_writes_and_reloads_file() {
