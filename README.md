@@ -37,7 +37,7 @@
 - 🎯 支持 Web UI 集成（一键打开网页客户端）
 - 📱 支持 RPC 模式（ggml-rpc-server，分布式推理）与 RPC 客户端配置
 - 📈 工作台实时硬件监控（CPU / RAM / GPU / VRAM）：Windows 走 Win32 API + NVIDIA `nvidia-smi` + AMD ADLX，Linux 读 `/proc` 与 `/sys`
-- 🛠️ llama.cpp 源码编译：一键 `git clone`/更新源码（`llama-source-code/`）、编译环境检测（git/cmake/编译器/ninja/python/CUDA/ROCm/NCCL/RCCL）、CMake 选项预览与构建、编译日志与产物记录
+- 🛠️ Caldera 源码编译：一键 `git clone`/更新源码（`caldera-source-code/`，默认仓库 `https://github.com/yassinsolim/caldera`）、编译环境检测、CMake 选项预览与构建、编译日志与产物记录
 - 🔌 MCP 服务器配置（兼容 Cursor 风格的 `mcpServers` 配置可视化编辑）
 - 🔎 全局跨页模糊搜索（页面、参数卡片与核心 CLI 参数直达）
 - 🖥️ Linux 集成：xdg autostart 开机自启、`.desktop` 快捷方式、systemd 服务文件生成、Systemd 服务安装/卸载

@@ -62,6 +62,7 @@ pub fn render(
                 ui.add_space(8.0);
                 let entries = crate::env_check::to_entries(results);
                 render_env_entries(ui, &entries, lang, pal);
+                render_env_summary(ui, &entries, lang, pal);
             }
             crate::env_check::EnvCheckState::Idle => {
                 if settings.env_check_result.is_empty() {
@@ -72,6 +73,7 @@ pub fn render(
                     );
                 } else {
                     render_env_entries(ui, &settings.env_check_result, lang, pal);
+                    render_env_summary(ui, &settings.env_check_result, lang, pal);
                 }
             }
         },
@@ -90,7 +92,7 @@ pub fn render(
             ui.id().with("build_git_repo"),
             &mut settings.build_git_repo,
             inner_w,
-            "https://github.com/ggml-org/llama.cpp.git",
+            crate::config::settings::DEFAULT_BUILD_GIT_REPO,
             pal,
         );
         ui.add_space(12.0);
@@ -107,7 +109,7 @@ pub fn render(
                     ui.id().with("build_branch"),
                     &mut settings.build_branch,
                     col_w,
-                    "master",
+                    "main",
                     pal,
                 );
             });
@@ -477,7 +479,8 @@ fn can_clone(env_check: &crate::env_check::EnvCheckHandle, settings: &AppSetting
         && !settings.build_branch.trim().is_empty()
 }
 
-/// 「开始编译」是否可点：环境必需项齐全 + CUDA/ROCm 工具包至少一个可用 + 源码目录非空 + 非克隆中
+/// 「开始编译」是否可点：环境检测必需项齐全 + ROCm/HIP 或 CUDA 工具包至少一个可用
+/// + 源码目录非空 + 非克隆中
 fn can_build(
     env_check: &crate::env_check::EnvCheckHandle,
     settings: &AppSettings,
@@ -627,7 +630,7 @@ fn render_cmake_options(
     });
 }
 
-/// 渲染环境检测结果列表
+/// 渲染环境检测结果列表（含版本过低标记与路径悬停提示）
 fn render_env_entries(
     ui: &mut egui::Ui,
     entries: &[crate::env_check::EnvCheckEntry],
@@ -640,11 +643,14 @@ fn render_env_entries(
         };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
-            ui.label(
+            let name_resp = ui.label(
                 RichText::new(i18n::t(key, lang))
                     .size(13.0)
                     .color(pal.text_soft),
             );
+            if !entry.path.is_empty() {
+                name_resp.on_hover_text(entry.path.as_str());
+            }
 
             let required = if entry.required {
                 i18n::Key::EnvCheckTagRequired
@@ -657,7 +663,9 @@ fn render_env_entries(
                     .color(pal.text_dim),
             );
 
-            let (tag, color) = if entry.found {
+            let (tag, color) = if entry.outdated {
+                (i18n::Key::EnvCheckTagOutdated, pal.warn_yellow)
+            } else if entry.found {
                 (i18n::Key::EnvCheckTagFound, pal.ok_green)
             } else {
                 (i18n::Key::EnvCheckTagMissing, pal.danger_red)
@@ -665,13 +673,65 @@ fn render_env_entries(
             ui.label(RichText::new(i18n::t(tag, lang)).size(12.0).color(color));
 
             if !entry.version.is_empty() {
-                ui.label(
-                    RichText::new(&entry.version)
+                let version_text = if entry.outdated && !entry.min.is_empty() {
+                    format!("{} (≥ {})", entry.version, entry.min)
+                } else {
+                    entry.version.clone()
+                };
+                let ver_resp = ui.label(
+                    RichText::new(version_text)
                         .size(12.0)
                         .color(pal.text_muted),
                 );
+                if !entry.path.is_empty() {
+                    ver_resp.on_hover_text(entry.path.as_str());
+                }
             }
         });
+    }
+}
+
+/// 在检测条目下方渲染汇总结果与按缺失项给出的处理提示
+fn render_env_summary(
+    ui: &mut egui::Ui,
+    entries: &[crate::env_check::EnvCheckEntry],
+    lang: &Language,
+    pal: &Palette,
+) {
+    let all_ok = crate::env_check::all_required_found_entries(entries);
+    ui.add_space(6.0);
+    let (key, color) = if all_ok {
+        (i18n::Key::EnvCheckSummaryReady, pal.ok_green)
+    } else {
+        (i18n::Key::EnvCheckSummaryMissing, pal.danger_red)
+    };
+    ui.label(RichText::new(i18n::t(key, lang)).size(12.5).color(color));
+
+    let missing = |ids: &[&str]| {
+        entries
+            .iter()
+            .any(|e| ids.contains(&e.id.as_str()) && !e.found)
+    };
+
+    // Windows：MSVC / Windows SDK（rc.exe）/ VS 开发者环境任一缺失
+    if missing(&[
+        crate::env_check::ID_MSVC,
+        crate::env_check::ID_WINDOWS_SDK,
+        crate::env_check::ID_VS_ENV,
+    ]) {
+        ui.label(
+            RichText::new(i18n::t(i18n::Key::EnvCheckHintWindowsEnv, lang))
+                .size(12.0)
+                .color(pal.text_muted),
+        );
+    }
+    // Clang / Clang++ 缺失或版本过低：HIP 后端要求 C/C++/HIP 统一使用 Clang
+    if missing(&[crate::env_check::ID_CLANG]) {
+        ui.label(
+            RichText::new(i18n::t(i18n::Key::EnvCheckHintClang, lang))
+                .size(12.0)
+                .color(pal.text_muted),
+        );
     }
 }
 
@@ -688,6 +748,20 @@ mod tests {
         }
     }
 
+    /// 当前平台全部必需项条目（全部标记为 `found`）
+    fn required_entries(found: bool) -> Vec<EnvCheckEntry> {
+        crate::env_check::requirement_ids()
+            .into_iter()
+            .filter(|(_, required)| *required)
+            .map(|(id, required)| EnvCheckEntry {
+                id: id.to_string(),
+                required,
+                found,
+                ..Default::default()
+            })
+            .collect()
+    }
+
     #[test]
     fn entry_found_requires_id_and_found() {
         assert!(entry_found(&[git_entry(true)], ID_GIT));
@@ -701,8 +775,8 @@ mod tests {
         let handle = EnvCheckHandle::new();
         let mut settings = AppSettings {
             env_check_result: vec![git_entry(true)],
-            build_git_repo: "https://github.com/ggml-org/llama.cpp.git".to_string(),
-            build_branch: "master".to_string(),
+            build_git_repo: crate::config::settings::DEFAULT_BUILD_GIT_REPO.to_string(),
+            build_branch: "main".to_string(),
             ..Default::default()
         };
         assert!(can_clone(&handle, &settings));
@@ -710,11 +784,11 @@ mod tests {
         settings.build_git_repo = "   ".to_string();
         assert!(!can_clone(&handle, &settings));
 
-        settings.build_git_repo = "https://github.com/ggml-org/llama.cpp.git".to_string();
+        settings.build_git_repo = crate::config::settings::DEFAULT_BUILD_GIT_REPO.to_string();
         settings.build_branch = String::new();
         assert!(!can_clone(&handle, &settings));
 
-        settings.build_branch = "master".to_string();
+        settings.build_branch = "main".to_string();
         settings.env_check_result = vec![git_entry(false)];
         assert!(!can_clone(&handle, &settings));
 
@@ -730,20 +804,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&source_dir);
         std::fs::create_dir_all(&source_dir).unwrap();
 
+        let mut entries = required_entries(true);
+        entries.push(EnvCheckEntry {
+            id: crate::env_check::ID_CUDA.to_string(),
+            found: true,
+            ..Default::default()
+        });
         let mut settings = AppSettings {
-            env_check_result: vec![
-                EnvCheckEntry {
-                    id: ID_GIT.to_string(),
-                    required: true,
-                    found: true,
-                    ..Default::default()
-                },
-                EnvCheckEntry {
-                    id: crate::env_check::ID_CUDA.to_string(),
-                    found: true,
-                    ..Default::default()
-                },
-            ],
+            env_check_result: entries,
             build_work_dir: source_dir.display().to_string(),
             ..Default::default()
         };
@@ -765,6 +833,22 @@ mod tests {
         assert!(can_build(&env_handle, &settings, &clone_handle));
 
         settings.env_check_result[0].found = false;
+        assert!(!can_build(&env_handle, &settings, &clone_handle));
+
+        // 旧版仅含 git 等旧检测项的结果不能放行新清单
+        settings.env_check_result = vec![
+            EnvCheckEntry {
+                id: ID_GIT.to_string(),
+                required: true,
+                found: true,
+                ..Default::default()
+            },
+            EnvCheckEntry {
+                id: crate::env_check::ID_CUDA.to_string(),
+                found: true,
+                ..Default::default()
+            },
+        ];
         assert!(!can_build(&env_handle, &settings, &clone_handle));
 
         settings.env_check_result = Vec::new();

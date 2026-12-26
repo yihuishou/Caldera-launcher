@@ -163,6 +163,24 @@ impl CalderaApp {
             log::error!("保存配置失败: {}", e);
         }
     }
+
+    /// 环境检测完成后：落盘结果条目、更新时间与必需项汇总，并按工具包可用性同步编译开关
+    fn sync_env_check(&mut self) {
+        if let crate::env_check::EnvCheckState::Done(results) = self.env_check.snapshot().state {
+            let entries = crate::env_check::to_entries(&results);
+            if self.settings.env_check_result != entries {
+                crate::build::sync_options_with_env(
+                    &mut self.settings.build_cmake_options,
+                    &entries,
+                );
+                self.settings.env_check_all_required_ok =
+                    crate::env_check::all_required_found_entries(&entries);
+                self.settings.env_check_checked_at =
+                    Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+                self.settings.env_check_result = entries;
+            }
+        }
+    }
 }
 
 impl eframe::App for CalderaApp {
@@ -215,6 +233,9 @@ impl eframe::App for CalderaApp {
 
         // 日志开关同步
         crate::set_log_to_file(self.settings.log_to_file);
+
+        // 环境检测结果同步（结果落盘 / 编译开关随工具包可用性校正）
+        self.sync_env_check();
 
         // 首帧自动启动（由 auto_start_preset_name 触发）
         if self.auto_start_pending {

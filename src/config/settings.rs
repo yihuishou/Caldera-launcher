@@ -514,13 +514,26 @@ fn default_rocm_gpu_target() -> String {
     "gfx103X".to_string()
 }
 
-// llama.cpp 编译配置默认值
+// 源码编译配置默认值
+pub(crate) const DEFAULT_BUILD_GIT_REPO: &str = "https://github.com/yassinsolim/caldera";
+const LEGACY_BUILD_GIT_REPO: &str = "https://github.com/ggml-org/llama.cpp.git";
+
 fn default_build_git_repo() -> String {
-    "https://github.com/ggml-org/llama.cpp.git".to_string()
+    DEFAULT_BUILD_GIT_REPO.to_string()
 }
 
 fn default_build_branch() -> String {
-    "master".to_string()
+    "main".to_string()
+}
+
+/// 旧默认仓库地址（llama.cpp）迁移为 Caldera 源码仓库；旧默认分支 `master` 同步改为 `main`
+fn migrate_legacy_build_repo(settings: &mut AppSettings) {
+    if settings.build_git_repo.trim() == LEGACY_BUILD_GIT_REPO {
+        settings.build_git_repo = default_build_git_repo();
+        if settings.build_branch.trim() == "master" {
+            settings.build_branch = default_build_branch();
+        }
+    }
 }
 
 /// 默认勾选的编译开关。`GGML_RPC` 上游默认关闭，但本启动器要管理 ggml-rpc-server，故默认开启；
@@ -3100,8 +3113,8 @@ pub struct AppSettings {
     #[serde(skip, default)]
     pub show_system_service_details: bool,
 
-    // ── llama.cpp 编译配置 ──
-    /// Git 仓库 URL（默认 llama.cpp 官方仓库）
+    // ── 编译配置 ──
+    /// Git 仓库 URL（默认 Caldera 源码仓库）
     #[serde(default = "default_build_git_repo")]
     pub build_git_repo: String,
     /// Git 分支名（默认 main）
@@ -3721,6 +3734,7 @@ impl SettingsManager {
         let content = fs::read_to_string(&source).map_err(|e| format!("读取配置失败: {}", e))?;
         let mut settings: AppSettings =
             serde_json::from_str(&content).map_err(|e| format!("解析配置失败: {}", e))?;
+        migrate_legacy_build_repo(&mut settings);
         let was_legacy = settings.schema_version == 0;
         if was_legacy || migrated {
             settings.schema_version = 2;
@@ -4231,5 +4245,31 @@ mod tests {
             AppSettings::default().build_cmake_options,
             default_build_cmake_options()
         );
+    }
+
+    #[test]
+    fn build_repo_defaults_to_caldera_and_migrates_legacy_llama_repo() {
+        let defaults = AppSettings::default();
+        assert_eq!(defaults.build_git_repo, "https://github.com/yassinsolim/caldera");
+        assert_eq!(defaults.build_branch, "main");
+
+        let mut legacy = AppSettings {
+            build_git_repo: "https://github.com/ggml-org/llama.cpp.git".to_string(),
+            build_branch: "master".to_string(),
+            ..Default::default()
+        };
+        migrate_legacy_build_repo(&mut legacy);
+        assert_eq!(legacy.build_git_repo, defaults.build_git_repo);
+        assert_eq!(legacy.build_branch, "main");
+
+        // 用户自定义仓库/分支不被改动
+        let mut custom = AppSettings {
+            build_git_repo: "https://example.com/custom.git".to_string(),
+            build_branch: "master".to_string(),
+            ..Default::default()
+        };
+        migrate_legacy_build_repo(&mut custom);
+        assert_eq!(custom.build_git_repo, "https://example.com/custom.git");
+        assert_eq!(custom.build_branch, "master");
     }
 }

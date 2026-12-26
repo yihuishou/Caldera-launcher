@@ -1,16 +1,21 @@
-//! 编译环境检测模块（llama.cpp 手动编译前置条件）。
+//! 编译环境检测模块（Caldera / Basalt 源码编译前置条件，依据仓库根目录
+//! `build-environment.md`）。
 //!
-//! 探测编译 llama.cpp 所需的工具链与可选的 GPU 后端工具包，统一以「版本命令」判定可用性：
-//! 直接调用工具并读取 `--version` 输出，能调起来即视为可用，调不起来（未在全局环境注册）
-//! 即不可用。覆盖 git、cmake、C++ 编译器、ninja、python，以及 CUDA（`nvcc --version`）
-//! 与 ROCm（`hipcc --version`）。Windows 下另用 `vswhere.exe` 定位 MSVC（编译器通常不在
-//! PATH 上）。Python 可用时再追加 RCCL / NCCL：用 python 的 `ctypes` 加载 `librccl.so` /
-//! `libnccl.so` 并读 `ncclGetVersion`。
+//! 目标：在「编译」页开始编译前，核对 Caldera（basalt）源码构建所需的工具链与
+//! 系统环境：
+//! - 通用必需：CPU x86-64 / AVX2、CMake（≥ 3.24）、Ninja、Clang / Clang++；
+//! - Windows 必需：Visual Studio 2022 MSVC C++ 工具链、Windows SDK（`rc.exe`）、
+//!   VS 开发者环境（`INCLUDE` / `LIB`，避免缺 `crtdbg.h` / `kernel32.lib`）；
+//! - Linux 必需：GCC / G++（≥ 13）；
+//! - 可选：ROCm / HIP SDK（`hipcc`）、CUDA 工具包（`nvcc`，≥ 13.x）、Git、Python
+//!   （≥ 3.12）。
 //!
-//! 全部探测走后台线程（Handle 模式，对齐 `downloader::DownloadHandle` /
-//! `updater::UpdaterHandle`）：`Arc<AtomicBool>` 取消标志 + `Arc<Mutex<Status>>` 共享
-//! 状态 + worker 线程；UI 每帧 `snapshot()` 轮询，关闭时 `request_cancel()`。组件名一律
-//! 存 [`i18n::Key`]，渲染时再 `i18n::t()` 解析（语言切换实时生效）。
+//! 探测统一以「版本命令」判定可用性：直接调用工具读取输出；版本低于文档下限时
+//! 返回 [`Probe::Outdated`]（UI 标记「版本过低」且视为必需项未满足）。
+//! 全部探测走后台线程（Handle 模式，对齐 `build::CloneHandle` / `build::BuildHandle`）：
+//! `Arc<AtomicBool>` 取消标志 + `Arc<Mutex<Status>>` 共享状态 + worker 线程；
+//! UI 每帧 `snapshot()` 轮询，关闭时 `request_cancel()`。组件名一律存 [`i18n::Key`]，
+//! 渲染时再 `i18n::t()` 解析（语言切换实时生效）。
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,16 +30,28 @@ use crate::i18n::Key;
 /// 单个组件的探测结果
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Probe {
-    /// 已找到：`version` 为版本描述（可能为空），`path` 为可执行文件或安装根路径
+    /// 已找到且满足最低版本要求：`version` 为版本描述（可能为空），`path` 为可执行文件或安装根路径
     Found { version: String, path: PathBuf },
+    /// 已找到但版本低于文档要求（如 CMake < 3.24、Python < 3.12）：视为必需项未满足
+    Outdated {
+        version: String,
+        path: PathBuf,
+        /// 最低版本要求（如 `3.24`）
+        min: String,
+    },
     /// 未找到
     Missing,
 }
 
 impl Probe {
-    /// 是否已找到
+    /// 是否可用（找到且版本达标）
     pub fn is_found(&self) -> bool {
         matches!(self, Probe::Found { .. })
+    }
+
+    /// 是否找到但版本过低
+    pub fn is_outdated(&self) -> bool {
+        matches!(self, Probe::Outdated { .. })
     }
 }
 
@@ -50,14 +67,32 @@ pub struct CheckResult {
 }
 
 impl CheckResult {
-    /// 该项是否可用
+    /// 该项是否可用（版本达标）
     pub fn is_found(&self) -> bool {
         self.probe.is_found()
     }
 }
 
+/// CPU（x86-64 / AVX2）检测项的稳定 id
+pub const ID_CPU: &str = "cpu";
+
 /// git 检测项的稳定 id（供 UI 判定依赖 git 的功能是否可用）
 pub const ID_GIT: &str = "git";
+
+/// Clang / Clang++ 检测项的稳定 id
+pub const ID_CLANG: &str = "clang";
+
+/// Windows MSVC 工具链检测项的稳定 id
+pub const ID_MSVC: &str = "msvc";
+
+/// Windows SDK（rc.exe）检测项的稳定 id
+pub const ID_WINDOWS_SDK: &str = "winsdk";
+
+/// Windows VS 开发者环境（INCLUDE/LIB）检测项的稳定 id
+pub const ID_VS_ENV: &str = "vs-env";
+
+/// Linux GCC / G++ 检测项的稳定 id
+pub const ID_GCC: &str = "gcc";
 
 /// CUDA 工具包检测项的稳定 id（供 UI 判定 CUDA 编译开关组是否展示）
 pub const ID_CUDA: &str = "cuda";
@@ -68,16 +103,22 @@ pub const ID_ROCM: &str = "rocm";
 /// Ninja 检测项的稳定 id
 pub const ID_NINJA: &str = "ninja";
 
-/// RCCL 检测项的稳定 id（仅在 Python 可用时才会被探测，编译开关据此同步勾选）
+/// RCCL 检测项的稳定 id（旧版 llama.cpp 编译开关兼容保留；当前环境检测不再探测）
 pub const ID_RCCL: &str = "rccl";
 
-/// NCCL 检测项的稳定 id（仅在 Python 可用时才会被探测，编译开关据此同步勾选）
+/// NCCL 检测项的稳定 id（旧版 llama.cpp 编译开关兼容保留；当前环境检测不再探测）
 pub const ID_NCCL: &str = "nccl";
 
 /// 组件稳定 id（配置序列化用，勿轻易改动）
 fn key_id(key: Key) -> Option<&'static str> {
     match key {
+        Key::EnvCheckCpu => Some(ID_CPU),
         Key::EnvCheckGit => Some(ID_GIT),
+        Key::EnvCheckClang => Some(ID_CLANG),
+        Key::EnvCheckMsvc => Some(ID_MSVC),
+        Key::EnvCheckWindowsSdk => Some(ID_WINDOWS_SDK),
+        Key::EnvCheckVsEnv => Some(ID_VS_ENV),
+        Key::EnvCheckGcc => Some(ID_GCC),
         Key::EnvCheckCmake => Some("cmake"),
         Key::EnvCheckCompiler => Some("compiler"),
         Key::EnvCheckNinja => Some(ID_NINJA),
@@ -90,10 +131,17 @@ fn key_id(key: Key) -> Option<&'static str> {
     }
 }
 
-/// 稳定 id → 组件名 i18n 键（展示用）
+/// 稳定 id → 组件名 i18n 键（展示用）。保留旧版 id（`compiler` / `rccl` / `nccl`）
+/// 以便读取旧配置中落盘的检测条目。
 pub fn id_to_key(id: &str) -> Option<Key> {
     match id {
+        ID_CPU => Some(Key::EnvCheckCpu),
         "git" => Some(Key::EnvCheckGit),
+        ID_CLANG => Some(Key::EnvCheckClang),
+        ID_MSVC => Some(Key::EnvCheckMsvc),
+        ID_WINDOWS_SDK => Some(Key::EnvCheckWindowsSdk),
+        ID_VS_ENV => Some(Key::EnvCheckVsEnv),
+        ID_GCC => Some(Key::EnvCheckGcc),
         "cmake" => Some(Key::EnvCheckCmake),
         "compiler" => Some(Key::EnvCheckCompiler),
         ID_NINJA => Some(Key::EnvCheckNinja),
@@ -117,6 +165,10 @@ pub struct EnvCheckEntry {
     pub found: bool,
     pub version: String,
     pub path: String,
+    /// 已安装但版本低于要求（`found` 为 false）
+    pub outdated: bool,
+    /// 最低版本要求（仅 `outdated` 时有值）
+    pub min: String,
 }
 
 /// 把一次检测结果转为可落盘的条目列表
@@ -125,11 +177,17 @@ pub fn to_entries(results: &[CheckResult]) -> Vec<EnvCheckEntry> {
         .iter()
         .filter_map(|r| {
             key_id(r.key).map(|id| {
-                let (version, path) = match &r.probe {
+                let (version, path, outdated, min) = match &r.probe {
                     Probe::Found { version, path } => {
-                        (version.clone(), path.to_string_lossy().into_owned())
+                        (version.clone(), path.to_string_lossy().into_owned(), false, String::new())
                     }
-                    Probe::Missing => (String::new(), String::new()),
+                    Probe::Outdated { version, path, min } => (
+                        version.clone(),
+                        path.to_string_lossy().into_owned(),
+                        true,
+                        min.clone(),
+                    ),
+                    Probe::Missing => (String::new(), String::new(), false, String::new()),
                 };
                 EnvCheckEntry {
                     id: id.to_string(),
@@ -137,6 +195,8 @@ pub fn to_entries(results: &[CheckResult]) -> Vec<EnvCheckEntry> {
                     found: r.is_found(),
                     version,
                     path,
+                    outdated,
+                    min,
                 }
             })
         })
@@ -161,7 +221,7 @@ pub struct EnvCheckStatus {
     pub state: EnvCheckState,
 }
 
-/// 后台检测控制句柄（模式对齐 downloader::DownloadHandle）
+/// 后台检测控制句柄（模式对齐 build::CloneHandle）
 pub struct EnvCheckHandle {
     cancel: Arc<AtomicBool>,
     status: Arc<Mutex<EnvCheckStatus>>,
@@ -227,33 +287,18 @@ pub fn check_now() -> Vec<CheckResult> {
     run_checks(|| false)
 }
 
-/// 依次执行全部探测；Python 可用时追加 RCCL / NCCL。`is_cancelled` 为真则提前中止。
+/// 依次执行全部探测；`is_cancelled` 为真则提前中止。
 fn run_checks(is_cancelled: impl Fn() -> bool) -> Vec<CheckResult> {
     let mut results = Vec::new();
-    let mut python_found = false;
     for req in requirements() {
         if is_cancelled() {
             return results;
         }
-        let probe = (req.probe)();
-        python_found |= req.key == Key::EnvCheckPython && probe.is_found();
         results.push(CheckResult {
             key: req.key,
             required: req.required,
-            probe,
+            probe: (req.probe)(),
         });
-    }
-    if python_found {
-        for req in python_extra_requirements() {
-            if is_cancelled() {
-                return results;
-            }
-            results.push(CheckResult {
-                key: req.key,
-                required: req.required,
-                probe: (req.probe)(),
-            });
-        }
     }
     results
 }
@@ -266,13 +311,28 @@ pub fn all_required_found(results: &[CheckResult]) -> bool {
         .all(CheckResult::is_found)
 }
 
+/// 当前平台检测清单的 `(稳定 id, 是否必需)`（UI 测试与结果核对用）
+pub fn requirement_ids() -> Vec<(&'static str, bool)> {
+    requirements()
+        .into_iter()
+        .filter_map(|r| key_id(r.key).map(|id| (id, r.required)))
+        .collect()
+}
+
 /// 所有必需项是否都已找到（按已落盘的检测条目判定）。
 ///
-/// 空条目 = 从未检测过，一律视为未就绪——空集合上的 `all` 恒为真，
-/// 不能当「齐全」用，否则未检测时按钮会被误判为可用。
+/// 逐个核对「当前平台清单」中的全部必需项 id：旧版本保存的结果缺少新检测项时
+/// 一律视为未就绪（避免沿用旧清单误判为齐全）；空条目同样视为未就绪。
 pub fn all_required_found_entries(entries: &[EnvCheckEntry]) -> bool {
-    let required: Vec<&EnvCheckEntry> = entries.iter().filter(|e| e.required).collect();
-    !required.is_empty() && required.iter().all(|e| e.found)
+    let expected: Vec<&str> = requirements()
+        .iter()
+        .filter(|r| r.required)
+        .filter_map(|r| key_id(r.key))
+        .collect();
+    !expected.is_empty()
+        && expected
+            .iter()
+            .all(|id| entries.iter().any(|e| e.id == *id && e.found))
 }
 
 /// 检测项定义：组件名 + 是否必需 + 探测函数
@@ -282,14 +342,18 @@ struct Requirement {
     probe: fn() -> Probe,
 }
 
-/// 平台检测清单。GPU 后端（CUDA / ROCm）均为可选项，缺失不算失败；
-/// ninja 是必需项——「开始编译」强制使用 Ninja 生成器，缺它配置阶段必然失败。
+/// 平台检测清单（依据 build-environment.md）：
+/// - 必需：CPU x86-64 / AVX2、CMake（≥ 3.24）、Ninja、Clang / Clang++；
+///   Windows 另需 VS 2022 MSVC 工具链、Windows SDK（rc.exe）、VS 开发者环境
+///   （INCLUDE / LIB）；Linux 另需 GCC / G++（≥ 13）；
+/// - 可选：ROCm / HIP SDK、CUDA 工具包、Git、Python（≥ 3.12）。
+///   GPU 工具包缺失不算必需项失败，但「开始编译」至少需要 ROCm 或 CUDA 之一。
 fn requirements() -> Vec<Requirement> {
     let mut reqs = vec![
         Requirement {
-            key: Key::EnvCheckGit,
+            key: Key::EnvCheckCpu,
             required: true,
-            probe: probe_git,
+            probe: probe_cpu_avx2,
         },
         Requirement {
             key: Key::EnvCheckCmake,
@@ -297,122 +361,126 @@ fn requirements() -> Vec<Requirement> {
             probe: probe_cmake,
         },
         Requirement {
-            key: Key::EnvCheckCompiler,
-            required: true,
-            probe: probe_compiler,
-        },
-        Requirement {
             key: Key::EnvCheckNinja,
             required: true,
             probe: probe_ninja,
         },
         Requirement {
-            key: Key::EnvCheckPython,
+            key: Key::EnvCheckClang,
             required: true,
-            probe: probe_python,
+            probe: probe_clang,
         },
     ];
+
+    #[cfg(windows)]
+    {
+        reqs.push(Requirement {
+            key: Key::EnvCheckMsvc,
+            required: true,
+            probe: probe_msvc,
+        });
+        reqs.push(Requirement {
+            key: Key::EnvCheckWindowsSdk,
+            required: true,
+            probe: probe_windows_sdk,
+        });
+        reqs.push(Requirement {
+            key: Key::EnvCheckVsEnv,
+            required: true,
+            probe: probe_vs_env,
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        reqs.push(Requirement {
+            key: Key::EnvCheckGcc,
+            required: true,
+            probe: probe_gcc,
+        });
+    }
+
+    reqs.push(Requirement {
+        key: Key::EnvCheckRocm,
+        required: false,
+        probe: probe_rocm,
+    });
     reqs.push(Requirement {
         key: Key::EnvCheckCuda,
         required: false,
         probe: probe_cuda,
     });
     reqs.push(Requirement {
-        key: Key::EnvCheckRocm,
+        key: Key::EnvCheckGit,
         required: false,
-        probe: probe_rocm,
+        probe: probe_git,
+    });
+    reqs.push(Requirement {
+        key: Key::EnvCheckPython,
+        required: false,
+        probe: probe_python,
     });
     reqs
 }
 
-/// Python 可用时才追加的检测项：用 python 加载共享库读 `ncclGetVersion`。
-/// RCCL / NCCL 均为可选项，缺失不算失败。
-fn python_extra_requirements() -> Vec<Requirement> {
-    vec![
-        Requirement {
-            key: Key::EnvCheckRccl,
-            required: false,
-            probe: probe_rccl,
-        },
-        Requirement {
-            key: Key::EnvCheckNccl,
-            required: false,
-            probe: probe_nccl,
-        },
-    ]
-}
-
-fn probe_git() -> Probe {
-    probe_tool("git", &["--version"])
-}
-
-fn probe_cmake() -> Probe {
-    probe_tool("cmake", &["--version"])
-}
-
-fn probe_ninja() -> Probe {
-    probe_tool("ninja", &["--version"])
-}
-
-fn probe_python() -> Probe {
-    match find_python() {
-        Some((name, version)) => Probe::Found {
-            version,
-            path: PathBuf::from(name),
-        },
-        None => Probe::Missing,
-    }
-}
-
-/// 探测可用的 python 解释器（优先 python3）：要求 `--version` 成功退出，
-/// 返回 (解释器名, 版本)；均不可用返回 None。
-fn find_python() -> Option<(&'static str, String)> {
-    for name in ["python3", "python"] {
-        if let Some(version) = probe_success(Path::new(name), &["--version"]) {
-            return Some((name, version));
-        }
-    }
-    None
-}
-
-fn probe_compiler() -> Probe {
-    #[cfg(windows)]
+/// CPU：x86-64 且支持 AVX2（有 AVX-512 时自动使用）
+fn probe_cpu_avx2() -> Probe {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        let msvc = probe_msvc();
-        if msvc.is_found() {
-            return msvc;
-        }
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["clang++", "g++"]
-    } else {
-        &["c++", "clang++", "g++"]
-    };
-    for name in names {
-        let probe = probe_tool(name, &["--version"]);
-        if probe.is_found() {
-            return probe;
+        if std::arch::is_x86_feature_detected!("avx2") {
+            let version = if std::arch::is_x86_feature_detected!("avx512f") {
+                "x86-64 (AVX2 + AVX-512)".to_string()
+            } else {
+                "x86-64 (AVX2)".to_string()
+            };
+            return Probe::Found {
+                version,
+                path: PathBuf::new(),
+            };
         }
     }
     Probe::Missing
 }
 
-/// Windows: 用官方 vswhere.exe 定位 MSVC（含 VC Tools 工作负载）
-#[cfg(windows)]
-fn probe_msvc() -> Probe {
-    let vswhere = ["ProgramFiles(x86)", "ProgramFiles"]
-        .iter()
-        .filter_map(|v| std::env::var_os(v).map(PathBuf::from))
-        .map(|base| {
-            base.join("Microsoft Visual Studio")
-                .join("Installer")
-                .join("vswhere.exe")
-        })
-        .find(|p| p.is_file());
-    let Some(vswhere) = vswhere else {
+/// CMake：要求 ≥ 3.24
+fn probe_cmake() -> Probe {
+    probe_tool_min("cmake", &["--version"], (3, 24), "3.24")
+}
+
+/// Ninja：预设默认生成器，必需
+fn probe_ninja() -> Probe {
+    probe_tool("ninja", &["--version"])
+}
+
+/// Clang / Clang++：C、C++、HIP 必须统一使用 Clang，两者需同时可用
+fn probe_clang() -> Probe {
+    let clang = resolve_tool_path("clang");
+    let clangxx = resolve_tool_path("clang++");
+    let Some(clang_version) = probe_version(&clang, &["--version"]) else {
         return Probe::Missing;
     };
-    let out = probe_version(
+    let Some(cxx_version) = probe_version(&clangxx, &["--version"]) else {
+        return Probe::Missing;
+    };
+    let version = if cxx_version.is_empty() {
+        clang_version
+    } else {
+        cxx_version
+    };
+    Probe::Found {
+        version,
+        path: clangxx,
+    }
+}
+
+/// Windows：Visual Studio 2022 MSVC C++ 工具链（用官方 vswhere.exe 定位）
+#[cfg(windows)]
+fn probe_msvc() -> Probe {
+    let Some(vswhere) = vswhere_path() else {
+        return Probe::Missing;
+    };
+
+    let json = command_output_text(
         &vswhere,
         &[
             "-latest",
@@ -420,110 +488,435 @@ fn probe_msvc() -> Probe {
             "*",
             "-requires",
             "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-            "-property",
-            "installationPath",
+            "-format",
+            "json",
         ],
     )
     .unwrap_or_default();
-    if out.is_empty() {
+    if let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(&json)
+    {
+        if let Some(obj) = items.first() {
+            let install = json_str(obj, "installationPath");
+            if !install.is_empty() {
+                let version = json_str(obj, "installationVersion");
+                let display = json_str(obj, "displayName");
+                let version = match (display.is_empty(), version.is_empty()) {
+                    (false, false) => format!("{} ({})", display, version),
+                    (false, true) => display,
+                    (true, false) => version,
+                    (true, true) => String::new(),
+                };
+                return Probe::Found {
+                    version,
+                    path: PathBuf::from(install),
+                };
+            }
+        }
+    }
+
+    // 兼容不支持 -format json 的旧版 vswhere：退回纯路径查询
+    let install = command_output_text(&vswhere, &[
+        "-latest",
+        "-products",
+        "*",
+        "-requires",
+        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+        "-property",
+        "installationPath",
+    ])
+    .and_then(|text| first_nonempty_line(&text))
+    .unwrap_or_default();
+    if install.is_empty() {
         Probe::Missing
     } else {
         Probe::Found {
             version: String::new(),
-            path: PathBuf::from(out),
+            path: PathBuf::from(install),
         }
     }
 }
 
-fn probe_cuda() -> Probe {
-    probe_tool("nvcc", &["--version"])
+/// Windows：`vswhere.exe` 位置（VS Installer 自带，位于 `Program Files (x86)` 等目录）
+#[cfg(windows)]
+fn vswhere_path() -> Option<PathBuf> {
+    ["ProgramFiles(x86)", "ProgramFiles"]
+        .iter()
+        .filter_map(|v| std::env::var_os(v).map(PathBuf::from))
+        .map(|base| {
+            base.join("Microsoft Visual Studio")
+                .join("Installer")
+                .join("vswhere.exe")
+        })
+        .find(|p| p.is_file())
 }
 
-fn probe_rocm() -> Probe {
-    probe_tool("hipcc", &["--version"])
+#[cfg(windows)]
+fn json_str(value: &serde_json::Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
-/// RCCL：python 加载 `librccl.so` 读 `ncclGetVersion`
-fn probe_rccl() -> Probe {
-    probe_shared_lib_version("librccl.so")
-}
-
-/// NCCL：python 加载 `libnccl.so` 读 `ncclGetVersion`
-fn probe_nccl() -> Probe {
-    probe_shared_lib_version("libnccl.so")
-}
-
-/// 用 python 加载共享库并读取版本；python 不可用、库缺失或加载失败均返回 Missing。
-fn probe_shared_lib_version(lib: &str) -> Probe {
-    let Some((python, _)) = find_python() else {
-        return Probe::Missing;
-    };
-    let script = nccl_version_script(lib);
-    match probe_success(Path::new(python), &["-c", &script]) {
-        Some(version) if !version.is_empty() => Probe::Found {
-            version,
-            path: PathBuf::from(lib),
-        },
-        _ => Probe::Missing,
-    }
-}
-
-/// 读取 `ncclGetVersion` 的 python 脚本；版本编码为 major*10000 + minor*100 + patch。
-fn nccl_version_script(lib: &str) -> String {
-    format!(
-        "import ctypes; lib = ctypes.CDLL('{lib}'); v = ctypes.c_int(); \
-         lib.ncclGetVersion(ctypes.byref(v)); \
-         print(f'{{v.value//10000}}.{{(v.value//100)%100}}.{{v.value%100}}')"
-    )
-}
-
-/// 直接调用 `name version_args`（依赖全局环境/PATH 的注册）：能调起来即视为可用，
-/// 调不起来即视为未安装。不再自行扫描 PATH 目录。
-fn probe_tool(name: &str, version_args: &[&str]) -> Probe {
-    match probe_version(Path::new(name), version_args) {
-        Some(version) => Probe::Found {
-            version,
-            path: PathBuf::from(name),
-        },
+/// Windows：Windows SDK（定位 `rc.exe`，避免 `No CMAKE_RC_COMPILER could be found`）
+#[cfg(windows)]
+fn probe_windows_sdk() -> Probe {
+    match find_rc_exe() {
+        Some((version, path)) => Probe::Found { version, path },
         None => Probe::Missing,
     }
 }
 
-/// 运行 `exe args`：成功调起即 Some（版本为首个非空输出行，可能为空），
-/// 调不起来（如 NotFound）返回 None。
+#[cfg(windows)]
+fn find_rc_exe() -> Option<(String, PathBuf)> {
+    let from_path = which_on_path("rc.exe").or_else(|| which_on_path("rc"));
+    if let Some(path) = from_path {
+        return Some((sdk_version_for(&path), path));
+    }
+    if let Some(ver_bin) = std::env::var_os("WindowsSdkVerBinPath").map(PathBuf::from) {
+        for cand in [ver_bin.join("x64").join("rc.exe"), ver_bin.join("rc.exe")] {
+            if cand.is_file() {
+                return Some((sdk_version_for(&cand), cand));
+            }
+        }
+    }
+    if let Some(sdk_dir) = std::env::var_os("WindowsSdkDir").map(PathBuf::from) {
+        if let Some(found) = best_sdk_rc(&sdk_dir.join("bin")) {
+            return Some(found);
+        }
+    }
+    for var in ["ProgramFiles(x86)", "ProgramFiles"] {
+        if let Some(base) = std::env::var_os(var).map(PathBuf::from) {
+            if let Some(found) = best_sdk_rc(&base.join("Windows Kits").join("10").join("bin")) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// 在 `Windows Kits\10\bin` 下挑最高版本的 `x64\rc.exe`
+#[cfg(windows)]
+fn best_sdk_rc(bin_root: &Path) -> Option<(String, PathBuf)> {
+    let mut dirs: Vec<(String, (u32, u32, u32))> = std::fs::read_dir(bin_root)
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            parse_version(&name).map(|v| (name, v))
+        })
+        .collect();
+    dirs.sort_by(|a, b| b.1.cmp(&a.1));
+    for (ver, _) in dirs {
+        let rc = bin_root.join(&ver).join("x64").join("rc.exe");
+        if rc.is_file() {
+            return Some((ver, rc));
+        }
+    }
+    None
+}
+
+/// 从 `rc.exe` 路径或 `WindowsSDKVersion` 推断 SDK 版本号
+#[cfg(windows)]
+fn sdk_version_for(rc_path: &Path) -> String {
+    if let Ok(v) = std::env::var("WindowsSDKVersion") {
+        let trimmed = v.trim_end_matches(['\\', '/']).to_string();
+        if !trimmed.is_empty() {
+            return trimmed;
+        }
+    }
+    let comps: Vec<String> = rc_path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    comps
+        .iter()
+        .position(|c| c.eq_ignore_ascii_case("bin"))
+        .and_then(|i| comps.get(i + 1))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Windows：VS 开发者环境（`INCLUDE` / `LIB` 已设置，避免缺 `crtdbg.h` / `kernel32.lib`）
+#[cfg(windows)]
+fn probe_vs_env() -> Probe {
+    let non_empty = |name: &str| {
+        std::env::var(name)
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false)
+    };
+    if non_empty("INCLUDE") && non_empty("LIB") {
+        Probe::Found {
+            version: std::env::var("VCToolsVersion").unwrap_or_default(),
+            path: PathBuf::new(),
+        }
+    } else {
+        Probe::Missing
+    }
+}
+
+/// Linux：GCC / G++（≥ 13）
+#[cfg(target_os = "linux")]
+fn probe_gcc() -> Probe {
+    probe_tool_min("g++", &["--version"], (13, 0), "13")
+}
+
+fn probe_git() -> Probe {
+    probe_tool("git", &["--version"])
+}
+
+/// ROCm / HIP SDK：`hipcc --version`（PATH 未命中时回退 `%HIP_PATH%/bin/hipcc`）
+fn probe_rocm() -> Probe {
+    let probe = probe_tool("hipcc", &["--version"]);
+    if probe.is_found() {
+        return probe;
+    }
+    if let Some(root) = std::env::var_os("HIP_PATH").map(PathBuf::from) {
+        let candidates = if cfg!(windows) {
+            vec![root.join("bin").join("hipcc.exe"), root.join("bin").join("hipcc.bat")]
+        } else {
+            vec![root.join("bin").join("hipcc")]
+        };
+        for exe in candidates {
+            if exe.is_file() {
+                if let Some(version) = probe_version(&exe, &["--version"]) {
+                    return Probe::Found { version, path: exe };
+                }
+            }
+        }
+    }
+    Probe::Missing
+}
+
+/// CUDA 工具包：`nvcc --version`（文档要求 CUDA 13.x；版本线从输出中 `release` 行提取）
+fn probe_cuda() -> Probe {
+    let nvcc = resolve_tool_path("nvcc");
+    let Some(text) = command_output_text(&nvcc, &["--version"]) else {
+        return Probe::Missing;
+    };
+    let version = text
+        .lines()
+        .map(str::trim)
+        .find(|l| l.contains("release"))
+        .map(str::to_string)
+        .or_else(|| first_nonempty_line(&text))
+        .unwrap_or_default();
+    let path = nvcc;
+    if is_older_than(&version, (13, 0)) {
+        Probe::Outdated {
+            version,
+            path,
+            min: "13.0".to_string(),
+        }
+    } else {
+        Probe::Found { version, path }
+    }
+}
+
+/// Python：要求 ≥ 3.12（优先 python3）；仅运行 `basalt serve` 与部分测试时需要，
+/// 纯 CLI 编译推理不依赖，故为可选项。
+fn probe_python() -> Probe {
+    for name in ["python3", "python"] {
+        let exe = resolve_tool_path(name);
+        if let Some((true, raw)) = probe_checked(&exe, &["--version"]) {
+            let version = if raw.is_empty() {
+                "Python".to_string()
+            } else {
+                raw
+            };
+            if is_older_than(&version, (3, 12)) {
+                return Probe::Outdated {
+                    version,
+                    path: exe,
+                    min: "3.12".to_string(),
+                };
+            }
+            return Probe::Found {
+                version,
+                path: exe,
+            };
+        }
+    }
+    Probe::Missing
+}
+
+/// 直接用 `name args`：能调起来即 Found（版本为首个非空输出行，可能为空），
+/// 调不起来即 Missing。
+fn probe_tool(name: &str, version_args: &[&str]) -> Probe {
+    let exe = resolve_tool_path(name);
+    match probe_version(&exe, version_args) {
+        Some(version) => Probe::Found { version, path: exe },
+        None => Probe::Missing,
+    }
+}
+
+/// 同 [`probe_tool`]，但版本解析低于 `min` 时返回 [`Probe::Outdated`]
+fn probe_tool_min(
+    name: &str,
+    version_args: &[&str],
+    min: (u32, u32),
+    min_label: &str,
+) -> Probe {
+    let exe = resolve_tool_path(name);
+    let Some(version) = probe_version(&exe, version_args) else {
+        return Probe::Missing;
+    };
+    if is_older_than(&version, min) {
+        Probe::Outdated {
+            version,
+            path: exe,
+            min: min_label.to_string(),
+        }
+    } else {
+        Probe::Found {
+            version,
+            path: exe,
+        }
+    }
+}
+
+/// 运行 `exe args` 成功调起：返回首个非空输出行（stdout 优先，回退 stderr）
 fn probe_version(exe: &Path, args: &[&str]) -> Option<String> {
+    let text = command_output_text(exe, args)?;
+    Some(first_nonempty_line(&text).unwrap_or_default())
+}
+
+/// 运行 `exe args` 并返回 `(exit success, 首个非空输出行)`；用于需要真正成功退出
+/// 才算可用的探测（如 Python `--version`）。
+fn probe_checked(exe: &Path, args: &[&str]) -> Option<(bool, String)> {
     let output = build_command(exe, args).output().ok()?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    Some(
-        first_nonempty_line(&stdout)
-            .or_else(|| first_nonempty_line(&stderr))
-            .unwrap_or_default(),
-    )
+    let line = first_nonempty_line(&stdout)
+        .or_else(|| first_nonempty_line(&stderr))
+        .unwrap_or_default();
+    Some((output.status.success(), line))
 }
 
-/// `exe args` 成功退出（exit code 0）时返回首个非空输出行；供需要脚本真正执行成功
-/// 才算可用的探测（如 python 加载共享库）使用。
-fn probe_success(exe: &Path, args: &[&str]) -> Option<String> {
+/// 运行 `exe args`，返回完整输出文本（stdout 为空时回退 stderr）
+fn command_output_text(exe: &Path, args: &[&str]) -> Option<String> {
     let output = build_command(exe, args).output().ok()?;
-    if !output.status.success() {
-        return None;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    if stdout.trim().is_empty() {
+        Some(String::from_utf8_lossy(&output.stderr).into_owned())
+    } else {
+        Some(stdout)
     }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Some(first_nonempty_line(&stdout).unwrap_or_default())
 }
 
-/// 构造命令并抑制 Windows 控制台黑框
+/// 在 PATH 中定位可执行文件（Windows 自动补齐 `.exe` / `.bat` / `.cmd`）
+fn which_on_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let mut candidates = vec![name.to_string()];
+    #[cfg(windows)]
+    if Path::new(name).extension().is_none() {
+        candidates.push(format!("{name}.exe"));
+        candidates.push(format!("{name}.bat"));
+        candidates.push(format!("{name}.cmd"));
+    }
+    for dir in std::env::split_paths(&path) {
+        for cand in &candidates {
+            let full = dir.join(cand);
+            if full.is_file() {
+                return Some(full);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_tool_path(name: &str) -> PathBuf {
+    which_on_path(name).unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// 从版本输出里提取首个 `major.minor[.patch]` 数字版本号
+fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_ascii_digit() && (i == 0 || !chars[i - 1].is_ascii_alphabetic()) {
+            let major_start = i;
+            while i < chars.len() && chars[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i < chars.len() && chars[i] == '.' {
+                let major: u32 = chars[major_start..i]
+                    .iter()
+                    .collect::<String>()
+                    .parse()
+                    .ok()?;
+                i += 1;
+                let minor_start = i;
+                while i < chars.len() && chars[i].is_ascii_digit() {
+                    i += 1;
+                }
+                if i == minor_start {
+                    continue;
+                }
+                let minor: u32 = chars[minor_start..i]
+                    .iter()
+                    .collect::<String>()
+                    .parse()
+                    .ok()?;
+                let mut patch = 0;
+                if i < chars.len() && chars[i] == '.' {
+                    let patch_start = i + 1;
+                    let mut j = patch_start;
+                    while j < chars.len() && chars[j].is_ascii_digit() {
+                        j += 1;
+                    }
+                    if j > patch_start {
+                        patch = chars[patch_start..j]
+                            .iter()
+                            .collect::<String>()
+                            .parse()
+                            .unwrap_or(0);
+                    }
+                }
+                return Some((major, minor, patch));
+            }
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+/// 版本输出是否低于 `min`（无法解析版本号时按不低处理，避免误报）
+fn is_older_than(version_text: &str, min: (u32, u32)) -> bool {
+    parse_version(version_text).is_some_and(|v| (v.0, v.1) < min)
+}
+
+/// 构造命令并抑制 Windows 控制台黑框；Windows 下 `.bat` / `.cmd` 经 `cmd /C` 执行
 fn build_command(exe: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new(exe);
-    cmd.args(args);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        let is_batch = exe
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"));
+        if is_batch {
+            let mut cmd = Command::new("cmd");
+            cmd.arg("/C")
+                .arg(exe)
+                .args(args)
+                .creation_flags(CREATE_NO_WINDOW);
+            return cmd;
+        }
+        let mut cmd = Command::new(exe);
+        cmd.args(args).creation_flags(CREATE_NO_WINDOW);
+        cmd
     }
-    cmd
+    #[cfg(not(windows))]
+    {
+        let mut cmd = Command::new(exe);
+        cmd.args(args);
+        cmd
+    }
 }
 
 fn first_nonempty_line(s: &str) -> Option<String> {
@@ -538,27 +931,69 @@ mod tests {
     use super::*;
 
     #[test]
-    fn requirements_include_required_core_tools() {
-        let keys: Vec<Key> = requirements().iter().map(|r| r.key).collect();
-        assert!(keys.contains(&Key::EnvCheckGit));
-        assert!(keys.contains(&Key::EnvCheckCmake));
-        assert!(keys.contains(&Key::EnvCheckCompiler));
-        assert!(keys.contains(&Key::EnvCheckCuda));
-        assert!(keys.contains(&Key::EnvCheckRocm));
-        let git = requirements()
-            .into_iter()
-            .find(|r| r.key == Key::EnvCheckGit);
-        assert!(git.expect("git 项应存在").required);
+    fn requirements_follow_build_environment_doc() {
+        let reqs = requirements();
+        let required_key = |key: Key| {
+            reqs.iter()
+                .find(|r| r.key == key)
+                .map(|r| r.required)
+        };
+        let has_key = |key: Key| reqs.iter().any(|r| r.key == key);
 
-        let python = requirements()
-            .into_iter()
-            .find(|r| r.key == Key::EnvCheckPython);
-        assert!(python.expect("python 项应存在").required);
+        // 通用必需：CPU/CMake/Ninja/Clang
+        assert_eq!(required_key(Key::EnvCheckCpu), Some(true));
+        assert_eq!(required_key(Key::EnvCheckCmake), Some(true));
+        assert_eq!(required_key(Key::EnvCheckNinja), Some(true));
+        assert_eq!(required_key(Key::EnvCheckClang), Some(true));
 
-        let ninja = requirements()
-            .into_iter()
-            .find(|r| r.key == Key::EnvCheckNinja);
-        assert!(ninja.expect("ninja 项应存在").required);
+        // Windows 专有必需项
+        #[cfg(windows)]
+        {
+            assert_eq!(required_key(Key::EnvCheckMsvc), Some(true));
+            assert_eq!(required_key(Key::EnvCheckWindowsSdk), Some(true));
+            assert_eq!(required_key(Key::EnvCheckVsEnv), Some(true));
+        }
+
+        // Linux：GCC 13+
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(required_key(Key::EnvCheckGcc), Some(true));
+        }
+
+        // 可选：GPU 工具包 / Git / Python（文档标为可选或仅 serve 需要）
+        for key in [
+            Key::EnvCheckRocm,
+            Key::EnvCheckCuda,
+            Key::EnvCheckGit,
+            Key::EnvCheckPython,
+        ] {
+            assert_eq!(required_key(key), Some(false), "{key:?} 应为可选");
+        }
+
+        // 不再探测旧版 llama.cpp 的 RCCL / NCCL
+        assert!(!has_key(Key::EnvCheckRccl));
+        assert!(!has_key(Key::EnvCheckNccl));
+    }
+
+    #[test]
+    fn requirement_ids_are_stable_and_unique() {
+        let ids = requirement_ids();
+        assert!(!ids.is_empty());
+        let mut names: Vec<&str> = ids.iter().map(|(id, _)| *id).collect();
+        let total = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), total, "检测项 id 不应重复");
+        assert_eq!(id_to_key(ID_CPU), Some(Key::EnvCheckCpu));
+        assert_eq!(id_to_key(ID_CLANG), Some(Key::EnvCheckClang));
+        assert_eq!(id_to_key(ID_MSVC), Some(Key::EnvCheckMsvc));
+        assert_eq!(id_to_key(ID_WINDOWS_SDK), Some(Key::EnvCheckWindowsSdk));
+        assert_eq!(id_to_key(ID_VS_ENV), Some(Key::EnvCheckVsEnv));
+        assert_eq!(id_to_key(ID_GCC), Some(Key::EnvCheckGcc));
+        // 旧版保存的条目仍可显示
+        assert_eq!(id_to_key("compiler"), Some(Key::EnvCheckCompiler));
+        assert_eq!(id_to_key(ID_RCCL), Some(Key::EnvCheckRccl));
+        assert_eq!(id_to_key(ID_NCCL), Some(Key::EnvCheckNccl));
     }
 
     #[test]
@@ -569,7 +1004,7 @@ mod tests {
         };
         let ok = vec![
             CheckResult {
-                key: Key::EnvCheckGit,
+                key: Key::EnvCheckCmake,
                 required: true,
                 probe: found.clone(),
             },
@@ -582,11 +1017,118 @@ mod tests {
         assert!(all_required_found(&ok));
 
         let bad = vec![CheckResult {
-            key: Key::EnvCheckGit,
+            key: Key::EnvCheckCmake,
             required: true,
             probe: Probe::Missing,
         }];
         assert!(!all_required_found(&bad));
+    }
+
+    #[test]
+    fn all_required_found_entries_needs_every_current_required_id() {
+        assert!(!all_required_found_entries(&[]));
+
+        let mut entries: Vec<EnvCheckEntry> = requirement_ids()
+            .into_iter()
+            .filter(|(_, required)| *required)
+            .map(|(id, required)| EnvCheckEntry {
+                id: id.to_string(),
+                required,
+                found: true,
+                ..Default::default()
+            })
+            .collect();
+        assert!(!entries.is_empty());
+        assert!(all_required_found_entries(&entries));
+
+        // 缺任一项即未就绪
+        entries.pop();
+        assert!(!all_required_found_entries(&entries));
+
+        // 旧版结果（仅有 old required 项目）不应误判为齐全
+        let legacy = vec![EnvCheckEntry {
+            id: ID_GIT.to_string(),
+            required: true,
+            found: true,
+            ..Default::default()
+        }];
+        assert!(!all_required_found_entries(&legacy));
+    }
+
+    #[test]
+    fn to_entries_marks_found_outdated_and_missing() {
+        let results = vec![
+            CheckResult {
+                key: Key::EnvCheckCmake,
+                required: true,
+                probe: Probe::Found {
+                    version: "cmake version 4.3.0-rc2".to_string(),
+                    path: PathBuf::from("C:/cmake/bin/cmake.exe"),
+                },
+            },
+            CheckResult {
+                key: Key::EnvCheckPython,
+                required: false,
+                probe: Probe::Outdated {
+                    version: "Python 3.9.13".to_string(),
+                    path: PathBuf::from("python3"),
+                    min: "3.12".to_string(),
+                },
+            },
+            CheckResult {
+                key: Key::EnvCheckNinja,
+                required: true,
+                probe: Probe::Missing,
+            },
+        ];
+        let entries = to_entries(&results);
+        assert_eq!(entries.len(), 3);
+
+        assert_eq!(entries[0].id, "cmake");
+        assert!(entries[0].found);
+        assert!(!entries[0].outdated);
+        assert_eq!(entries[0].version, "cmake version 4.3.0-rc2");
+
+        assert_eq!(entries[1].id, "python");
+        assert!(!entries[1].found, "版本过低不算可用");
+        assert!(entries[1].outdated);
+        assert_eq!(entries[1].min, "3.12");
+        assert_eq!(entries[1].version, "Python 3.9.13");
+
+        assert_eq!(entries[2].id, "ninja");
+        assert!(!entries[2].found);
+        assert!(!entries[2].outdated);
+        assert!(entries[2].version.is_empty());
+    }
+
+    #[test]
+    fn parse_version_extracts_major_minor_patch() {
+        assert_eq!(parse_version("cmake version 4.3.0-rc2"), Some((4, 3, 0)));
+        assert_eq!(parse_version("cmake version 3.24.2"), Some((3, 24, 2)));
+        assert_eq!(parse_version("AMD clang version 24.0.0git"), Some((24, 0, 0)));
+        assert_eq!(parse_version("Python 3.13.5"), Some((3, 13, 5)));
+        assert_eq!(parse_version("git version 2.55.0.windows.1"), Some((2, 55, 0)));
+        assert_eq!(
+            parse_version("Cuda compilation tools, release 13.0, V13.0.48"),
+            Some((13, 0, 0))
+        );
+        assert_eq!(parse_version("1.13.2"), Some((1, 13, 2)));
+        assert_eq!(parse_version("Target: x86_64-pc-windows-msvc"), None);
+        assert_eq!(parse_version(""), None);
+    }
+
+    #[test]
+    fn is_older_than_compares_major_and_minor() {
+        assert!(is_older_than("cmake version 3.23.9", (3, 24)));
+        assert!(!is_older_than("cmake version 3.24.0", (3, 24)));
+        assert!(!is_older_than("cmake version 4.3.0-rc2", (3, 24)));
+        assert!(is_older_than("Python 3.11.9", (3, 12)));
+        assert!(!is_older_than("Python 3.12.0", (3, 12)));
+        assert!(is_older_than(
+            "Cuda compilation tools, release 12.8, V12.8.61",
+            (13, 0)
+        ));
+        assert!(!is_older_than("unknown version output", (3, 24)));
     }
 
     #[test]
@@ -596,6 +1138,7 @@ mod tests {
             Probe::Missing
         );
         assert!(!Probe::Missing.is_found());
+        assert!(!Probe::Missing.is_outdated());
     }
 
     #[test]
@@ -605,21 +1148,5 @@ mod tests {
             Some("hello".to_string())
         );
         assert_eq!(first_nonempty_line("   \n\t\n"), None);
-    }
-
-    #[test]
-    fn python_extra_requirements_are_optional_rccl_nccl() {
-        let reqs = python_extra_requirements();
-        let keys: Vec<Key> = reqs.iter().map(|r| r.key).collect();
-        assert!(keys.contains(&Key::EnvCheckRccl));
-        assert!(keys.contains(&Key::EnvCheckNccl));
-        assert!(reqs.iter().all(|r| !r.required));
-    }
-
-    #[test]
-    fn nccl_version_script_embeds_lib_and_decodes_version() {
-        let s = nccl_version_script("librccl.so");
-        assert!(s.contains("ctypes.CDLL('librccl.so')"));
-        assert!(s.contains("f'{v.value//10000}.{(v.value//100)%100}.{v.value%100}'"));
     }
 }

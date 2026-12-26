@@ -1,5 +1,5 @@
-//! llama.cpp 源码获取 —— 后台执行 `git clone`（首次拉取）与 `git fetch/checkout`（更新），
-//! 落到程序同级目录 `llama-source-code/`。
+//! Caldera 源码获取 —— 后台执行 `git clone`（首次拉取）与 `git fetch/checkout`（更新），
+//! 落到程序同级目录 `caldera-source-code/`。
 //!
 //! 模式对齐 `downloader::DownloadHandle` / `env_check::EnvCheckHandle`：`Arc<AtomicBool>`
 //! 取消标志 + `Arc<Mutex<Status>>` 共享状态 + worker 线程；UI 每帧 `snapshot()` 轮询，
@@ -11,7 +11,7 @@
 //! 抽干同时避免管道写满导致 git 阻塞，并保留失败信息。
 //!
 //! 克隆命令：`git clone --progress [--branch <ref>] <repo> <dest>`，`<ref>` 取 Tag（非空时
-//! 优先）否则分支。目标目录固定为「程序所在目录 / `llama-source-code`」，已存在且非空则拒绝。
+//! 优先）否则分支。目标目录固定为「程序所在目录 / `caldera-source-code`」，已存在且非空则拒绝。
 //! 更新在既有源码目录内执行 [`update_steps`]：有 Tag → `fetch --tags --force` + `checkout <tag>`；
 //! 无 Tag → `checkout <branch>` + `pull --ff-only`。
 //!
@@ -35,7 +35,7 @@ use std::time::Duration;
 use crate::i18n::Key;
 
 /// 源码目录名（位于程序同级目录下）
-pub const SOURCE_DIR_NAME: &str = "llama-source-code";
+pub const SOURCE_DIR_NAME: &str = "caldera-source-code";
 
 /// 操作类型：决定结果文案（克隆 / 更新）
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,7 +203,7 @@ impl Drop for CloneHandle {
     }
 }
 
-/// 程序所在目录下的源码目录（程序同级 `llama-source-code/`）
+/// 程序所在目录下的源码目录（程序同级 `caldera-source-code/`）
 pub fn source_code_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     Some(exe.parent()?.join(SOURCE_DIR_NAME))
@@ -1180,12 +1180,12 @@ mod tests {
             parse_percent("remote: Counting objects:   5% (5/100)"),
             Some(5)
         );
-        assert_eq!(parse_percent("Cloning into 'llama-source-code'..."), None);
+        assert_eq!(parse_percent("Cloning into 'caldera-source-code'..."), None);
         assert_eq!(parse_percent(""), None);
     }
 
     #[test]
-    fn source_code_dir_is_named_llama_source_code() {
+    fn source_code_dir_is_named_caldera_source_code() {
         let dir = source_code_dir().expect("exe 路径应可解析");
         assert_eq!(dir.file_name().unwrap().to_string_lossy(), SOURCE_DIR_NAME);
     }

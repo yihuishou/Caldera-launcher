@@ -19,8 +19,8 @@ root/
 ├── .github/workflows/release.yml  # tag v* → win x64/arm64 + linux x64/aarch64 → GitHub Release
 ├── src/main.rs             # 入口: logger / --updater-switch / --minimized / native_options / 字体
 ├── src/app.rs              # LlamaLauncherApp: 路由/菜单/DWM-Mica/开机自启
-├── src/build.rs            # 后台 git clone llama.cpp 源码 → 程序同级 llama-source-code/
-├── src/env_check.rs        # 编译环境检测（git/cmake/编译器/ninja/python + CUDA/ROCm/RCCL/NCCL）
+├── src/build.rs            # 后台 git clone Caldera 源码（https://github.com/yassinsolim/caldera）→ 程序同级 caldera-source-code/
+├── src/env_check.rs        # 编译环境检测（build-environment.md：CPU AVX2/CMake≥3.24/Ninja/Clang；Win MSVC/SDK/VS env；Linux GCC；ROCm/CUDA/Git/Python 可选）
 ├── src/config/             # AppSettings/Preset/GpuLayersMode/LlamaCppType + 读写
 ├── src/engine/             # server/rpc-server 进程管理 + 日志聚合
 ├── src/ui/                 # 13 个 egui 面板 + widgets/helper

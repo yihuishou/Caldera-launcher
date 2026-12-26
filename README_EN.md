@@ -37,7 +37,7 @@ A lightweight desktop launcher built with Rust for managing llama.cpp (official,
 - 🎯 Web UI integration (one-click open of the web client)
 - 📱 RPC mode support (ggml-rpc-server, distributed inference) and RPC client configuration
 - 📈 Live hardware telemetry in the workbench (CPU / RAM / GPU / VRAM): Win32 API + NVIDIA `nvidia-smi` + AMD ADLX on Windows; `/proc` and `/sys` on Linux
-- 🛠️ llama.cpp source builds: one-click `git clone`/update into `llama-source-code/`, build environment check (git/cmake/compiler/ninja/python/CUDA/ROCm/NCCL/RCCL), CMake option preview and build, build logs and artifacts
+- 🛠️ Caldera source builds: one-click `git clone`/update into `caldera-source-code/` (default repo `https://github.com/yassinsolim/caldera`), build environment check, CMake option preview and build, build logs and artifacts
 - 🔌 MCP server configuration (visual editor for Cursor-style `mcpServers` JSON)
 - 🔎 Global cross-page fuzzy search (pages, parameter cards, and key CLI flags)
 - 🖥️ Linux integration: XDG autostart, `.desktop` shortcut, systemd service file generation, systemd service install/uninstall

@@ -13,7 +13,7 @@ src 根下包含 app 外壳与核心子系统：i18n、下载/自更新、Figma 
 - icons.rs: 零字体依赖 SVG 路径光栅与矢量图标（`IconCache`、`Frame 17.svg` 品牌徽章、侧边栏图标、搜索、复制/粘贴、三角形、警告标志等）
 - theme.rs: Dark/Light 双套 `Palette::from_config`、`AccentTheme`（6 套主题色）、`parse_hex` / `accent_color`、`install_fonts`、`apply_theme`、`paint_vertical_gradient`
 - build.rs: `CloneHandle` + `BuildLog` + CMake 开关清单与预览/构建执行（含 `kill_tree` 整树终止）
-- env_check.rs: `EnvCheckHandle` + 编译环境探测（git/cmake/compiler/ninja/python + CUDA/ROCm/NCCL/RCCL）
+- env_check.rs: `EnvCheckHandle` + 编译环境探测（依据根目录 `build-environment.md`：CPU AVX2、CMake ≥3.24、Ninja、Clang/Clang++；Windows MSVC / Windows SDK rc.exe / VS 开发者环境 INCLUDE+LIB；Linux GCC ≥13；可选 ROCm/HIP、CUDA ≥13、Git、Python ≥3.12；版本过低为 `Probe::Outdated`）
 - i18n.rs: `Key` enum + `Language(Zh/En)` + `t()`（含 `V3*` 启动/全局搜索/预设/冲突弹窗键）
 - downloader.rs: `DownloadHandle` + `DownloadVariant` + `DownloadState`（官方/镜像/Lemonade/TurboQuant 分支与运行时库下载）
 - updater.rs: `UpdaterHandle` + `UpdateState` + 自替换安装器
