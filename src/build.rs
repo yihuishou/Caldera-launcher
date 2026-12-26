@@ -28,7 +28,6 @@ use std::sync::{Arc, Mutex};
 
 use crate::config::settings::{default_build_generator, AppSettings};
 use crate::engine::server::{LogEntry, LogLevel, MAX_LOG_LINES};
-use crate::env_check::{EnvCheckEntry, ID_CUDA, ID_NCCL, ID_RCCL, ID_ROCM};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -519,79 +518,28 @@ fn last_nonempty_line(s: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// CMake 编译开关所属分组（决定面板上的分区与可用性门控）
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum OptionGroup {
-    /// 与后端无关（通用构建开关），始终可用
-    General,
-    /// 需要 CUDA 工具包（`nvcc`）
-    Cuda,
-    /// 需要 ROCm 工具包（`hipcc`）
-    Hip,
-    /// 与后端无关（网页客户端资源），始终可用
-    Ui,
-}
-
-/// 与后端无关的通用编译开关：(`-D` 后面的参数, 说明 i18n 键)。
-/// 部分选项上游默认为 ON，故此处显式固定为 `=OFF`（勾选即关闭该特性）；
-/// `GGML_CUDA_FA_ALL_QUANTS` 是 CUDA / ROCm / MUSA 共用的开关（`ggml_cuda_fattn_vec_instances`
-/// 由三个后端共同调用），故放通用组；界面保留上游旧名，拼参时改名为 `GGML_CUDA_FA_QUANTS=all`
-pub const CMAKE_OPTIONS_GENERAL: &[(&str, Key)] = &[
-    ("GGML_RPC", Key::BuildOptGgmlRpc),
-    ("GGML_CUDA_FA_ALL_QUANTS", Key::BuildOptCudaFaAllQuants),
-    ("LLAMA_BUILD_TESTS=OFF", Key::BuildOptLlamaBuildTests),
-    ("LLAMA_BUILD_EXAMPLES=OFF", Key::BuildOptLlamaBuildExamples),
-    ("LLAMA_BUILD_APP=OFF", Key::BuildOptLlamaBuildApp),
-    ("LLAMA_OPENSSL=OFF", Key::BuildOptLlamaOpenssl),
+/// `BASALT_MODELS` 的全部内置架构 id（cmake-options.md §1.2，`all` 展开为这 11 项）
+pub const BASALT_BUILTIN_MODELS: &[&str] = &[
+    "qwen4exp",
+    "deepseek41",
+    "qwen35",
+    "qwen35moe",
+    "hy4flash",
+    "inkling2",
+    "ernie55",
+    "gemma4",
+    "glm5next",
+    "mistral5",
+    "museglimmer",
 ];
 
-/// CUDA 工具包相关的编译开关：(`-D` 后面的参数, 说明 i18n 键)
-pub const CMAKE_OPTIONS_CUDA: &[(&str, Key)] = &[
-    ("GGML_CUDA", Key::BuildOptCuda),
-    ("GGML_CUDA_GRAPHS", Key::BuildOptCudaGraphs),
-    ("GGML_CUDA_FORCE_MMQ", Key::BuildOptCudaForceMmq),
-    ("GGML_CUDA_FORCE_CUBLAS", Key::BuildOptCudaForceCublas),
-    ("GGML_CUDA_NO_VMM", Key::BuildOptCudaNoVmm),
-    ("GGML_CUDA_NO_PEER_COPY", Key::BuildOptCudaNoPeerCopy),
-    ("GGML_CUDA_NCCL", Key::BuildOptCudaNccl),
-    ("GGML_CUDA_DEBUG", Key::BuildOptCudaDebug),
+/// HIP 后端可用的构建开关：(`-D` 后面的参数, 说明 i18n 键)。上游默认 OFF，勾选即拼 `-D<NAME>=ON`。
+/// 上游的 `PEER_ADA` / `PEER_AMPERE` / `BASALT_NVTX` 仅对 CUDA 后端生效，HIP 下不提供（见 cmake-options.md §1.3）
+pub const CMAKE_OPTIONS: &[(&str, Key)] = &[
+    ("BUILD_TESTING", Key::BuildOptBuildTesting),
+    ("BASALT_BUILD_BENCH", Key::BuildOptBasaltBuildBench),
+    ("WERROR", Key::BuildOptWerror),
 ];
-
-/// ROCm 工具包相关的编译开关：(`-D` 后面的参数, 说明 i18n 键)
-pub const CMAKE_OPTIONS_HIP: &[(&str, Key)] = &[
-    ("GGML_HIP", Key::BuildOptHip),
-    ("GGML_HIP_RCCL", Key::BuildOptHipRccl),
-    ("GGML_HIP_GRAPHS", Key::BuildOptHipGraphs),
-    ("GGML_HIP_NO_VMM", Key::BuildOptHipNoVmm),
-    ("GGML_HIP_EXPORT_METRICS", Key::BuildOptHipExportMetrics),
-];
-
-/// 网页客户端资源相关的编译开关：(`-D` 后面的参数, 说明 i18n 键)。
-/// `LLAMA_USE_PREBUILT_UI` 上游默认为 ON，故此处显式固定为 `=OFF`（勾选即关闭 HF 下载）
-pub const CMAKE_OPTIONS_UI: &[(&str, Key)] = &[
-    ("LLAMA_BUILD_UI", Key::BuildOptLlamaBuildUi),
-    ("LLAMA_USE_PREBUILT_UI=OFF", Key::BuildOptLlamaUsePrebuiltUi),
-];
-
-/// 某分组下的全部开关；参数不含 `=` 的按布尔项处理（勾选 → 补 `=ON`）
-pub fn cmake_options(group: OptionGroup) -> &'static [(&'static str, Key)] {
-    match group {
-        OptionGroup::General => CMAKE_OPTIONS_GENERAL,
-        OptionGroup::Cuda => CMAKE_OPTIONS_CUDA,
-        OptionGroup::Hip => CMAKE_OPTIONS_HIP,
-        OptionGroup::Ui => CMAKE_OPTIONS_UI,
-    }
-}
-
-/// 全部开关参数（通用组 → CUDA 组 → ROCm 组 → 网页客户端组）
-fn all_cmake_options() -> impl Iterator<Item = &'static str> {
-    CMAKE_OPTIONS_GENERAL
-        .iter()
-        .chain(CMAKE_OPTIONS_CUDA)
-        .chain(CMAKE_OPTIONS_HIP)
-        .chain(CMAKE_OPTIONS_UI)
-        .map(|(option, _)| *option)
-}
 
 /// 指定开关是否已勾选
 pub fn is_option_selected(selected: &[String], option: &str) -> bool {
@@ -614,21 +562,8 @@ pub fn option_label(spec: &str) -> &str {
     spec.split_once('=').map_or(spec, |(name, _)| name)
 }
 
-/// spec 是否用固定值关掉了某个特性（如 `LLAMA_OPENSSL=OFF`）：勾选即「禁用」
-pub fn option_is_disable(spec: &str) -> bool {
-    spec.split_once('=')
-        .is_some_and(|(_, value)| value.eq_ignore_ascii_case("OFF"))
-}
-
-/// 上游已废弃的 spec 名：界面沿用旧名（用户按旧名辨识），拼进命令行时换成新名
-const RENAMED_SPECS: &[(&str, &str)] = &[("GGML_CUDA_FA_ALL_QUANTS", "GGML_CUDA_FA_QUANTS=all")];
-
-/// 单个 spec 对应的 CMake 参数：布尔项补 `=ON`，含 `=` 的原样，废弃名换成新名
+/// 单个 spec 对应的 CMake 参数：布尔项补 `=ON`，含 `=` 的原样
 fn cmake_arg(spec: &str) -> String {
-    let spec = RENAMED_SPECS
-        .iter()
-        .find(|(old, _)| *old == spec)
-        .map_or(spec, |(_, new)| *new);
     if spec.contains('=') {
         format!("-D{}", spec)
     } else {
@@ -636,49 +571,14 @@ fn cmake_arg(spec: &str) -> String {
     }
 }
 
-/// 把勾选的开关按清单顺序拼成 CMake 参数（清单外的名字被忽略）
+/// 把勾选的开关按清单顺序拼成 CMake 参数（清单外名字忽略，兼容旧配置里残留的开关名）
 pub fn selected_cmake_args(selected: &[String]) -> Vec<String> {
-    all_cmake_options()
-        .filter(|option| is_option_selected(selected, option))
+    CMAKE_OPTIONS
+        .iter()
+        .map(|(spec, _)| *spec)
+        .filter(|spec| is_option_selected(selected, spec))
         .map(cmake_arg)
         .collect()
-}
-
-/// 后端分组与其依赖的检测项 id：对应工具包缺失时整组取消勾选
-const BACKEND_GROUPS: &[(OptionGroup, &str)] =
-    &[(OptionGroup::Cuda, ID_CUDA), (OptionGroup::Hip, ID_ROCM)];
-
-/// 加速库开关与其依赖的检测项 id
-const DETECTED_OPTIONS: &[(&str, &str)] =
-    &[("GGML_CUDA_NCCL", ID_NCCL), ("GGML_HIP_RCCL", ID_RCCL)];
-
-/// 按环境检测结果校正编译开关的勾选。
-///
-/// CUDA / ROCm 工具包缺失时取消该组勾选：分组在界面上已被隐藏，留着勾选仍会拼出
-/// `-DGGML_CUDA=ON` 让 CMake 配置阶段直接失败。NCCL / RCCL 则完全跟随检测结果
-/// （装了勾上、没装取消）。未出现在 `entries` 里的检测项不参与同步——Python 不可用时
-/// RCCL / NCCL 根本不会被探测，此时无从判断，保留用户当前选择。
-pub fn sync_options_with_env(selected: &mut Vec<String>, entries: &[EnvCheckEntry]) {
-    let detection = |id: &str| {
-        entries
-            .iter()
-            .find(|entry| entry.id == id)
-            .map(|entry| entry.found)
-    };
-
-    for &(group, id) in BACKEND_GROUPS {
-        if detection(id) == Some(false) {
-            for &(option, _) in cmake_options(group) {
-                set_option_selected(selected, option, false);
-            }
-        }
-    }
-
-    for &(option, id) in DETECTED_OPTIONS {
-        if let Some(found) = detection(id) {
-            set_option_selected(selected, option, found);
-        }
-    }
 }
 
 fn resolve_source_dir(settings: &AppSettings) -> String {
@@ -710,8 +610,12 @@ fn quote_if_needed(value: &str) -> String {
 /// 「开始编译」实际执行的两条命令：`[配置, 构建]`。参数保持未加引号的原始值，直接交给
 /// [`Command::args`]；预览文本由 [`cmake_command_preview`] 按需加引号渲染，两者同源，
 /// 避免预览与真正执行的参数漂移。
-/// 勾选的开关复用 [`selected_cmake_args`]，保证预览与实际构建参数同源。
-/// 生成器恒拼 `-G Ninja`（`build_generator` 留空时回退默认值），不交给 CMake 自动选。
+///
+/// 配置命令按 `cmake-options.md` §0 的顺序拼接：
+/// `cmake -S <src> -B <build> -G Ninja -DCMAKE_BUILD_TYPE=Release`
+/// `-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++`（启用 clang 时）
+/// `-DBASALT_BACKEND=HIP -DBASALT_MODELS=all -DBASALT_HIP_ARCHES=gfx1100`，
+/// 再追加勾选的构建开关与用户自定义参数。启动器固定使用 HIP 后端（Caldera 面向 AMD Radeon）。
 pub fn cmake_commands(settings: &AppSettings) -> [Vec<String>; 2] {
     let source = resolve_source_dir(settings);
     let build_dir = {
@@ -743,6 +647,21 @@ pub fn cmake_commands(settings: &AppSettings) -> [Vec<String>; 2] {
     let build_type = settings.build_type.trim();
     if !build_type.is_empty() {
         configure.push(format!("-DCMAKE_BUILD_TYPE={}", build_type));
+    }
+    // HIP 构建下 C/C++ 必须与 HIP Clang 一致，避免 CMake 4.3 拒绝 MSVC + Clang 混编
+    if settings.build_use_clang {
+        configure.push("-DCMAKE_C_COMPILER=clang".to_string());
+        configure.push("-DCMAKE_CXX_COMPILER=clang++".to_string());
+    }
+    configure.push("-DBASALT_BACKEND=HIP".to_string());
+    // BASALT_MODELS 为必填项，始终透传（留空时由 CMake 报必填错误）
+    configure.push(format!(
+        "-DBASALT_MODELS={}",
+        settings.build_basalt_models.trim()
+    ));
+    let arches = settings.build_basalt_hip_arches.trim();
+    if !arches.is_empty() {
+        configure.push(format!("-DBASALT_HIP_ARCHES={}", arches));
     }
     configure.extend(selected_cmake_args(&settings.build_cmake_options));
     configure.extend(
@@ -1035,21 +954,20 @@ mod tests {
     #[test]
     fn selected_cmake_args_follows_catalog_order_and_skips_unknown() {
         let selected = vec![
-            "GGML_HIP".to_string(),
-            "LLAMA_USE_PREBUILT_UI=OFF".to_string(),
-            "GGML_NOT_A_REAL_OPTION".to_string(),
-            "LLAMA_BUILD_TESTS=OFF".to_string(),
-            "GGML_CUDA".to_string(),
+            "BASALT_NVTX=OFF".to_string(),
             "GGML_RPC".to_string(),
+            "WERROR".to_string(),
+            "BUILD_TESTING".to_string(),
+            "PEER_ADA".to_string(),
+            "BASALT_BUILD_BENCH".to_string(),
+            "PEER_AMPERE".to_string(),
         ];
         assert_eq!(
             selected_cmake_args(&selected),
             [
-                "-DGGML_RPC=ON",
-                "-DLLAMA_BUILD_TESTS=OFF",
-                "-DGGML_CUDA=ON",
-                "-DGGML_HIP=ON",
-                "-DLLAMA_USE_PREBUILT_UI=OFF"
+                "-DBUILD_TESTING=ON",
+                "-DBASALT_BUILD_BENCH=ON",
+                "-DWERROR=ON",
             ]
         );
         assert!(selected_cmake_args(&[]).is_empty());
@@ -1058,40 +976,22 @@ mod tests {
     #[test]
     fn set_option_selected_avoids_duplicates() {
         let mut selected = Vec::new();
-        set_option_selected(&mut selected, "GGML_CUDA", true);
-        set_option_selected(&mut selected, "GGML_CUDA", true);
-        assert_eq!(selected, ["GGML_CUDA"]);
-        assert!(is_option_selected(&selected, "GGML_CUDA"));
+        set_option_selected(&mut selected, "BUILD_TESTING", true);
+        set_option_selected(&mut selected, "BUILD_TESTING", true);
+        assert_eq!(selected, ["BUILD_TESTING"]);
+        assert!(is_option_selected(&selected, "BUILD_TESTING"));
 
-        set_option_selected(&mut selected, "GGML_CUDA", false);
+        set_option_selected(&mut selected, "BUILD_TESTING", false);
         assert!(selected.is_empty());
-        assert!(!is_option_selected(&selected, "GGML_CUDA"));
+        assert!(!is_option_selected(&selected, "BUILD_TESTING"));
     }
 
     #[test]
-    fn option_is_disable_detects_pinned_off_specs() {
-        for spec in [
-            "LLAMA_BUILD_TESTS=OFF",
-            "LLAMA_BUILD_EXAMPLES=OFF",
-            "LLAMA_BUILD_APP=OFF",
-            "LLAMA_OPENSSL=OFF",
-            "LLAMA_USE_PREBUILT_UI=OFF",
-        ] {
-            assert!(option_is_disable(spec), "{spec} 应判定为禁用型");
-        }
+    fn cmake_option_names_are_unique_and_catalog_populated() {
+        assert!(!CMAKE_OPTIONS.is_empty());
+        assert_eq!(BASALT_BUILTIN_MODELS.len(), 11);
 
-        assert!(!option_is_disable("GGML_RPC"));
-        assert!(!option_is_disable("GGML_CUDA"));
-    }
-
-    #[test]
-    fn cmake_option_names_are_unique_and_every_group_populated() {
-        assert!(!CMAKE_OPTIONS_GENERAL.is_empty());
-        assert!(!CMAKE_OPTIONS_CUDA.is_empty());
-        assert!(!CMAKE_OPTIONS_HIP.is_empty());
-        assert!(!CMAKE_OPTIONS_UI.is_empty());
-
-        let mut names: Vec<&str> = all_cmake_options().collect();
+        let mut names: Vec<&str> = CMAKE_OPTIONS.iter().map(|(spec, _)| *spec).collect();
         let total = names.len();
         names.sort_unstable();
         names.dedup();
@@ -1217,75 +1117,103 @@ mod tests {
 
     #[test]
     fn option_label_strips_value_suffix() {
-        assert_eq!(option_label("LLAMA_BUILD_TESTS=OFF"), "LLAMA_BUILD_TESTS");
-        assert_eq!(option_label("GGML_CUDA=ON"), "GGML_CUDA");
-        assert_eq!(option_label("GGML_RPC"), "GGML_RPC");
+        assert_eq!(option_label("BUILD_TESTING=ON"), "BUILD_TESTING");
+        assert_eq!(option_label("WERROR"), "WERROR");
     }
 
     #[test]
-    fn selected_cmake_args_renames_deprecated_spec_on_emit_only() {
-        let selected = vec!["GGML_CUDA_FA_ALL_QUANTS".to_string()];
-
-        assert_eq!(
-            selected_cmake_args(&selected),
-            vec!["-DGGML_CUDA_FA_QUANTS=all"]
-        );
-        assert_eq!(
-            option_label("GGML_CUDA_FA_ALL_QUANTS"),
-            "GGML_CUDA_FA_ALL_QUANTS"
-        );
-    }
-
-    #[test]
-    fn cmake_preview_shows_configure_then_build_with_selected_options() {
-        let preview = cmake_command_preview(&AppSettings::default());
+    fn cmake_preview_matches_documented_hip_command() {
+        let settings = AppSettings {
+            build_work_dir: ".".to_string(),
+            build_output_dir: "build".to_string(),
+            ..AppSettings::default()
+        };
+        let preview = cmake_command_preview(&settings);
         let mut lines = preview.lines();
 
-        let configure = lines.next().expect("缺少配置行");
-        assert!(configure.starts_with("cmake -S "));
-        assert!(configure.contains("-G Ninja"));
-        assert!(configure.contains("-DCMAKE_BUILD_TYPE=Release"));
-        assert!(configure.contains("-DGGML_RPC=ON"));
-        assert!(configure.contains("-DLLAMA_BUILD_TESTS=OFF"));
-
-        let build = lines.next().expect("缺少构建行");
-        assert!(build.starts_with("cmake --build "));
-        assert!(build.contains("--config Release"));
+        assert_eq!(
+            lines.next().expect("缺少配置行"),
+            "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+             -DBASALT_BACKEND=HIP -DBASALT_MODELS=all -DBASALT_HIP_ARCHES=gfx1100"
+        );
+        assert_eq!(lines.next().expect("缺少构建行"), "cmake --build build --config Release");
         assert_eq!(lines.count(), 0, "只应有配置与构建两行");
+    }
+
+    #[test]
+    fn cmake_commands_hip_excludes_old_options_and_ignores_legacy_selection() {
+        let settings = AppSettings {
+            build_cmake_options: vec![
+                "GGML_RPC".to_string(),
+                "GGML_CUDA".to_string(),
+                "WERROR".to_string(),
+            ],
+            ..AppSettings::default()
+        };
+        let [configure, _] = cmake_commands(&settings);
+        let joined = configure.join(" ");
+
+        assert!(joined.contains("-DWERROR=ON"));
+        assert!(!joined.contains("GGML_"));
+        assert!(!joined.contains("LLAMA_"));
+        assert!(!joined.contains("CMAKE_CUDA_ARCHITECTURES"));
+    }
+
+    #[test]
+    fn cmake_commands_always_emit_hip_and_filter_cuda_only_switches() {
+        let settings = AppSettings {
+            build_cmake_options: vec![
+                "PEER_ADA".to_string(),
+                "PEER_AMPERE".to_string(),
+                "BASALT_NVTX=OFF".to_string(),
+                "WERROR".to_string(),
+            ],
+            ..AppSettings::default()
+        };
+        let [configure, _] = cmake_commands(&settings);
+        let joined = configure.join(" ");
+
+        assert!(joined.contains("-DBASALT_BACKEND=HIP"));
+        assert!(joined.contains("-DBASALT_HIP_ARCHES=gfx1100"));
+        assert!(joined.contains("-DWERROR=ON"));
+        assert!(!joined.contains("CUDA"));
+        assert!(!joined.contains("PEER_"));
+        assert!(!joined.contains("NVTX"));
     }
 
     #[test]
     fn cmake_preview_quotes_spaced_values_and_appends_extra_args() {
         let settings = AppSettings {
-            build_work_dir: "C:/my source/llama".to_string(),
+            build_work_dir: "C:/my source/caldera".to_string(),
             build_generator: "Visual Studio 17 2022".to_string(),
-            build_cmake_args: "-DLLAMA_CURL=OFF -DFOO=1".to_string(),
-            build_targets: "llama-server ggml-rpc-server".to_string(),
+            build_cmake_args: "-DBUILD_TESTING=ON -DFOO=1".to_string(),
+            build_targets: "basalt basalt-bench basalt-device".to_string(),
             build_jobs: 8,
             ..AppSettings::default()
         };
 
         let preview = cmake_command_preview(&settings);
-        let build_dir = Path::new("C:/my source/llama").join("build");
+        let build_dir = Path::new("C:/my source/caldera").join("build");
 
-        assert!(preview.contains("-S \"C:/my source/llama\""));
+        assert!(preview.contains("-S \"C:/my source/caldera\""));
         assert!(preview.contains(&format!("-B \"{}\"", build_dir.display())));
         assert!(preview.contains("-G \"Visual Studio 17 2022\""));
-        assert!(preview.contains("-DLLAMA_CURL=OFF -DFOO=1"));
-        assert!(preview.contains("--target llama-server ggml-rpc-server"));
+        assert!(preview.contains("-DBUILD_TESTING=ON -DFOO=1"));
+        assert!(preview.contains("--target basalt basalt-bench basalt-device"));
         assert!(preview.ends_with("-j 8"));
     }
 
     #[test]
     fn cmake_preview_prefers_configured_output_dir() {
         let settings = AppSettings {
-            build_output_dir: "D:/builds/llama".to_string(),
+            build_output_dir: "D:/builds/caldera".to_string(),
             ..AppSettings::default()
         };
         let preview = cmake_command_preview(&settings);
 
-        assert!(preview.contains("-B D:/builds/llama"));
-        assert!(!preview.contains("D:/builds/llama/build"));
+        assert!(preview.contains("-B D:/builds/caldera"));
+        assert!(!preview.contains("D:/builds/caldera/build"));
     }
 
     #[test]
@@ -1301,77 +1229,27 @@ mod tests {
     #[test]
     fn cmake_commands_stay_unquoted_and_match_preview() {
         let settings = AppSettings {
-            build_work_dir: "C:/my source/llama".to_string(),
+            build_work_dir: "C:/my source/caldera".to_string(),
             ..AppSettings::default()
         };
         let [configure, build] = cmake_commands(&settings);
 
-        assert!(configure.contains(&"C:/my source/llama".to_string()));
+        assert!(configure.contains(&"C:/my source/caldera".to_string()));
         assert_eq!(build[0], "cmake");
         assert_eq!(build[1], "--build");
 
         let preview = cmake_command_preview(&settings);
-        assert!(preview.contains("-S \"C:/my source/llama\""), "{preview}");
+        assert!(preview.contains("-S \"C:/my source/caldera\""), "{preview}");
     }
 
     #[test]
-    fn sync_options_drops_backend_group_when_toolkit_missing() {
-        let mut selected = AppSettings::default().build_cmake_options;
-        assert!(selected.contains(&"GGML_CUDA".to_string()));
-        assert!(selected.contains(&"GGML_HIP".to_string()));
-
-        let entries = vec![
-            EnvCheckEntry {
-                id: ID_CUDA.to_string(),
-                found: false,
-                ..Default::default()
-            },
-            EnvCheckEntry {
-                id: ID_ROCM.to_string(),
-                found: true,
-                ..Default::default()
-            },
-        ];
-        sync_options_with_env(&mut selected, &entries);
-
-        assert!(!selected.contains(&"GGML_CUDA".to_string()));
-        assert!(selected.contains(&"GGML_HIP".to_string()));
+    fn clang_compilers_can_be_disabled_on_hip() {
+        let settings = AppSettings {
+            build_use_clang: false,
+            ..AppSettings::default()
+        };
+        let [configure, _] = cmake_commands(&settings);
+        assert!(!configure.join(" ").contains("-DCMAKE_C_COMPILER"));
     }
 
-    #[test]
-    fn sync_options_follows_accelerator_detection_and_skips_undetectable() {
-        let mut selected = vec!["GGML_HIP_RCCL".to_string()];
-
-        sync_options_with_env(&mut selected, &[]);
-        assert!(selected.contains(&"GGML_HIP_RCCL".to_string()));
-
-        let entries = vec![
-            EnvCheckEntry {
-                id: ID_RCCL.to_string(),
-                found: false,
-                ..Default::default()
-            },
-            EnvCheckEntry {
-                id: ID_NCCL.to_string(),
-                found: true,
-                ..Default::default()
-            },
-        ];
-        sync_options_with_env(&mut selected, &entries);
-
-        assert!(!selected.contains(&"GGML_HIP_RCCL".to_string()));
-        assert!(selected.contains(&"GGML_CUDA_NCCL".to_string()));
-    }
-
-    #[test]
-    fn cmake_preview_defaults_enable_both_backends() {
-        let preview = cmake_command_preview(&AppSettings::default());
-
-        assert!(preview.contains("-DGGML_CUDA=ON"));
-        assert!(preview.contains("-DGGML_CUDA_FA_QUANTS=all"));
-        assert!(!preview.contains("-DGGML_CUDA_FA_ALL_QUANTS"));
-        assert!(preview.contains("-DGGML_HIP=ON"));
-        assert!(!preview.contains("-DGGML_CUDA_NCCL"));
-        assert!(!preview.contains("-DGGML_HIP_RCCL"));
-    }
 }

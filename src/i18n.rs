@@ -967,41 +967,20 @@ pub enum Key {
     BuildBranch,
     BuildTag,
     BuildOutputDir,
-    BuildGeneral,
-    BuildCuda,
-    BuildRocm,
-    BuildUiAssets,
-    BuildCudaMissing,
-    BuildRocmMissing,
+    BuildModels,
+    BuildHipArches,
+    BuildUseClang,
+    BuildOptionGroupGeneral,
     BuildOptionsHint,
-    BuildOptCuda,
-    BuildOptCudaFaAllQuants,
-    BuildOptCudaGraphs,
-    BuildOptCudaForceMmq,
-    BuildOptCudaForceCublas,
-    BuildOptCudaNoVmm,
-    BuildOptCudaNoPeerCopy,
-    BuildOptCudaNccl,
-    BuildOptCudaDebug,
-    BuildOptHip,
-    BuildOptHipRccl,
-    BuildOptHipGraphs,
-    BuildOptHipNoVmm,
-    BuildOptHipExportMetrics,
-    BuildOptLlamaBuildUi,
-    BuildOptLlamaUsePrebuiltUi,
-    BuildOptGgmlRpc,
-    BuildOptLlamaBuildTests,
-    BuildOptLlamaBuildExamples,
-    BuildOptLlamaBuildApp,
-    BuildOptLlamaOpenssl,
+    BuildOptBuildTesting,
+    BuildOptBasaltBuildBench,
+    BuildOptWerror,
     BuildBtnClone,
     BuildBtnUpdate,
     BuildBtnBuild,
     BuildBtnBuildHint,
     BuildBtnCancelBuild,
     BuildCmdPreview,
-    BuildDisablePrefix,
     BuildCloneDone,
     BuildCloneFailed,
     BuildUpdateDone,
@@ -1042,7 +1021,6 @@ pub enum Key {
     EnvCheckCompiler,
     EnvCheckNinja,
     EnvCheckPython,
-    EnvCheckCuda,
     EnvCheckRocm,
     EnvCheckRccl,
     EnvCheckNccl,
@@ -2997,100 +2975,38 @@ impl Key {
             (Key::BuildTag, &Language::En) => "Tag",
             (Key::BuildOutputDir, &Language::Zh) => "编译产物目录",
             (Key::BuildOutputDir, &Language::En) => "Build Output Directory",
-            (Key::BuildGeneral, &Language::Zh) => "通用",
-            (Key::BuildGeneral, &Language::En) => "General",
-            (Key::BuildCuda, &Language::Zh) => "CUDA 后端",
-            (Key::BuildCuda, &Language::En) => "CUDA Backend",
-            (Key::BuildRocm, &Language::Zh) => "ROCm 后端",
-            (Key::BuildRocm, &Language::En) => "ROCm Backend",
-            (Key::BuildUiAssets, &Language::Zh) => "网页客户端资源",
-            (Key::BuildUiAssets, &Language::En) => "Web UI Assets",
-            (Key::BuildCudaMissing, &Language::Zh) => "未检测到 CUDA 工具包(nvcc)，CUDA 编译开关不可用",
-            (Key::BuildCudaMissing, &Language::En) => {
-                "CUDA toolkit (nvcc) not detected - CUDA build options unavailable"
-            }
-            (Key::BuildRocmMissing, &Language::Zh) => "未检测到 ROCm / HIP SDK (hipcc)，ROCm 编译开关不可用",
-            (Key::BuildRocmMissing, &Language::En) => {
-                "ROCm / HIP SDK (hipcc) not detected - ROCm build options unavailable"
-            }
+            (Key::BuildModels, &Language::Zh) => "模型架构 (BASALT_MODELS，必填)",
+            (Key::BuildModels, &Language::En) => "Model Architectures (BASALT_MODELS, required)",
+            (Key::BuildHipArches, &Language::Zh) => "HIP 目标架构 (BASALT_HIP_ARCHES)",
+            (Key::BuildHipArches, &Language::En) => "HIP Target Arches (BASALT_HIP_ARCHES)",
+            (Key::BuildUseClang, &Language::Zh) => "使用 clang / clang++ 作为 C/C++ 编译器（HIP 必需）",
+            (Key::BuildUseClang, &Language::En) => "Use clang / clang++ for C/C++ (required for HIP)",
+            (Key::BuildOptionGroupGeneral, &Language::Zh) => "通用构建开关",
+            (Key::BuildOptionGroupGeneral, &Language::En) => "General Build Switches",
             (Key::BuildOptionsHint, &Language::Zh) => {
-                "勾选的开关会以 -D<参数> 形式传给 CMake"
+                "依据 cmake-options.md（HIP 后端）；勾选的开关以 -D<参数> 形式传给 CMake"
             }
             (Key::BuildOptionsHint, &Language::En) => {
-                "Checked switches are passed to CMake as -D<parameter>"
+                "Per cmake-options.md (HIP backend); checked switches are passed to CMake as -D<parameter>"
             }
-            (Key::BuildOptCuda, &Language::Zh) => "启用 CUDA 后端",
-            (Key::BuildOptCuda, &Language::En) => "Enable the CUDA backend",
-            (Key::BuildOptCudaFaAllQuants, &Language::Zh) => "为 FlashAttention 编译全部 K/V 类型组合 (编译更慢)",
-            (Key::BuildOptCudaFaAllQuants, &Language::En) => "Compile FlashAttention for all K/V type combinations (slower build)",
-            (Key::BuildOptCudaGraphs, &Language::Zh) => "启用 CUDA Graph 以减少内核启动开销",
-            (Key::BuildOptCudaGraphs, &Language::En) => {
-                "Enable CUDA Graphs to reduce kernel launch overhead"
-            }
-            (Key::BuildOptCudaForceMmq, &Language::Zh) => "强制使用 MMQ 内核",
-            (Key::BuildOptCudaForceMmq, &Language::En) => "Force the MMQ kernel",
-            (Key::BuildOptCudaForceCublas, &Language::Zh) => "强制使用 cuBLAS 进行矩阵乘法",
-            (Key::BuildOptCudaForceCublas, &Language::En) => {
-                "Force cuBLAS for matrix multiplication"
-            }
-            (Key::BuildOptCudaNoVmm, &Language::Zh) => "禁用 CUDA 虚拟内存管理",
-            (Key::BuildOptCudaNoVmm, &Language::En) => "Disable CUDA virtual memory management",
-            (Key::BuildOptCudaNoPeerCopy, &Language::Zh) => "禁用多 GPU 间的 P2P 直接拷贝",
-            (Key::BuildOptCudaNoPeerCopy, &Language::En) => {
-                "Disable peer-to-peer copies between GPUs"
-            }
-            (Key::BuildOptCudaNccl, &Language::Zh) => "启用 NCCL 多 GPU 通信",
-            (Key::BuildOptCudaNccl, &Language::En) => "Enable NCCL multi-GPU communication",
-            (Key::BuildOptCudaDebug, &Language::Zh) => "生成调试信息 -lineinfo",
-            (Key::BuildOptCudaDebug, &Language::En) => "Emit -lineinfo debug info",
-            (Key::BuildOptHip, &Language::Zh) => "启用 ROCm/HIP 后端",
-            (Key::BuildOptHip, &Language::En) => "Enable the ROCm/HIP backend",
-            (Key::BuildOptHipRccl, &Language::Zh) => "启用 RCCL 多 GPU 通信",
-            (Key::BuildOptHipRccl, &Language::En) => "Enable RCCL multi-GPU communication",
-            (Key::BuildOptHipGraphs, &Language::Zh) => "启用 HIP Graph 以减少内核启动开销",
-            (Key::BuildOptHipGraphs, &Language::En) => {
-                "Enable HIP Graphs to reduce kernel launch overhead"
-            }
-            (Key::BuildOptHipNoVmm, &Language::Zh) => "禁用 HIP 虚拟内存管理",
-            (Key::BuildOptHipNoVmm, &Language::En) => "Disable HIP virtual memory management",
-            (Key::BuildOptHipExportMetrics, &Language::Zh) => "导出内核性能指标",
-            (Key::BuildOptHipExportMetrics, &Language::En) => "Export kernel performance metrics",
-            (Key::BuildOptGgmlRpc, &Language::Zh) => "启用 RPC 后端并构建 ggml-rpc-server",
-            (Key::BuildOptGgmlRpc, &Language::En) => {
-                "Enable the RPC backend and build ggml-rpc-server"
-            }
-            (Key::BuildOptLlamaBuildTests, &Language::Zh) => "不构建测试",
-            (Key::BuildOptLlamaBuildTests, &Language::En) => "Do not build tests",
-            (Key::BuildOptLlamaBuildExamples, &Language::Zh) => "不构建示例程序",
-            (Key::BuildOptLlamaBuildExamples, &Language::En) => "Do not build examples",
-            (Key::BuildOptLlamaBuildApp, &Language::Zh) => "不构建统一二进制 llama",
-            (Key::BuildOptLlamaBuildApp, &Language::En) => {
-                "Do not build the unified llama binary"
-            }
-            (Key::BuildOptLlamaOpenssl, &Language::Zh) => "不启用 HTTPS 支持",
-            (Key::BuildOptLlamaOpenssl, &Language::En) => "Do not enable HTTPS support",
-            (Key::BuildOptLlamaBuildUi, &Language::Zh) => "使用 npm 本地构建网页客户端",
-            (Key::BuildOptLlamaBuildUi, &Language::En) => "Build the Web UI locally with npm",
-            (Key::BuildOptLlamaUsePrebuiltUi, &Language::Zh) => {
-                "允许从 Hugging Face 下载预编译网页客户端"
-            }
-            (Key::BuildOptLlamaUsePrebuiltUi, &Language::En) => {
-                "Allow downloading the prebuilt Web UI from Hugging Face"
-            }
+            (Key::BuildOptBuildTesting, &Language::Zh) => "构建单元/对拍测试 (BUILD_TESTING=ON)",
+            (Key::BuildOptBuildTesting, &Language::En) => "Build unit and parity tests (BUILD_TESTING=ON)",
+            (Key::BuildOptBasaltBuildBench, &Language::Zh) => "构建微基准目标 (需 BUILD_TESTING=ON)",
+            (Key::BuildOptBasaltBuildBench, &Language::En) => "Build micro-benchmark targets (requires BUILD_TESTING=ON)",
+            (Key::BuildOptWerror, &Language::Zh) => "编译警告视为错误 (WERROR=ON)",
+            (Key::BuildOptWerror, &Language::En) => "Treat compiler warnings as errors (WERROR=ON)",
             (Key::BuildBtnClone, &Language::Zh) => "克隆仓库",
             (Key::BuildBtnClone, &Language::En) => "Clone Repository",
             (Key::BuildBtnUpdate, &Language::Zh) => "更新",
             (Key::BuildBtnUpdate, &Language::En) => "Update",
             (Key::BuildBtnBuild, &Language::Zh) => "开始编译",
             (Key::BuildBtnBuild, &Language::En) => "Start Build",
-            (Key::BuildBtnBuildHint, &Language::Zh) => "需环境检测必需项齐全，并已安装 ROCm / HIP SDK（或 CUDA 工具包），且源码目录非空",
-            (Key::BuildBtnBuildHint, &Language::En) => "Requires all required env checks to pass, ROCm / HIP SDK (or CUDA toolkit), and a non-empty source directory",
+            (Key::BuildBtnBuildHint, &Language::Zh) => "需环境检测必需项齐全、ROCm / HIP SDK 可用，且源码目录非空",
+            (Key::BuildBtnBuildHint, &Language::En) => "Requires all required env checks to pass, ROCm / HIP SDK available, and a non-empty source directory",
             (Key::BuildBtnCancelBuild, &Language::Zh) => "取消编译",
             (Key::BuildBtnCancelBuild, &Language::En) => "Cancel Build",
             (Key::BuildCmdPreview, &Language::Zh) => "编译命令预览",
             (Key::BuildCmdPreview, &Language::En) => "Build Command Preview",
-            (Key::BuildDisablePrefix, &Language::Zh) => "禁用",
-            (Key::BuildDisablePrefix, &Language::En) => "Disable",
             (Key::BuildCloneDone, &Language::Zh) => "克隆完成",
             (Key::BuildCloneDone, &Language::En) => "Clone Complete",
             (Key::BuildCloneFailed, &Language::Zh) => "克隆失败：",
@@ -3181,8 +3097,6 @@ impl Key {
             (Key::EnvCheckNinja, &Language::En) => "Ninja",
             (Key::EnvCheckPython, &Language::Zh) => "Python (≥ 3.12)",
             (Key::EnvCheckPython, &Language::En) => "Python (≥ 3.12)",
-            (Key::EnvCheckCuda, &Language::Zh) => "CUDA 工具包 (13.x)",
-            (Key::EnvCheckCuda, &Language::En) => "CUDA Toolkit (13.x)",
             (Key::EnvCheckRocm, &Language::Zh) => "ROCm / HIP SDK (hipcc)",
             (Key::EnvCheckRocm, &Language::En) => "ROCm / HIP SDK (hipcc)",
             (Key::EnvCheckRccl, &Language::Zh) => "RCCL",

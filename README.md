@@ -139,7 +139,7 @@ src/
 ├── icons.rs           # SVG 路径解析与光栅化图标缓存（零图标字体依赖）
 ├── telemetry.rs       # 后台硬件监控：CPU/RAM/GPU/VRAM（Win32 + nvidia-smi + ADLX / Linux /proc /sys）
 ├── build.rs           # 源码克隆/更新与 CMake 配置、构建执行（含进程树终止）
-├── env_check.rs       # 编译环境检测：git/cmake/编译器/ninja/python + CUDA/ROCm/NCCL/RCCL
+├── env_check.rs       # 编译环境检测：CPU AVX2/CMake≥3.24/Ninja/Clang；Win MSVC/SDK/VS env；Linux GCC；ROCm/Git/Python 可选
 ├── gguf_tools.rs      # GGUF 分割/合并后台任务（封装 llama-gguf-split）
 ├── config/            # 配置管理
 │   ├── settings.rs    # AppSettings, Preset, GpuLayersMode, LlamaCppType 与读写/自动检测

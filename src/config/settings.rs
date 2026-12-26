@@ -536,24 +536,26 @@ fn migrate_legacy_build_repo(settings: &mut AppSettings) {
     }
 }
 
-/// 默认勾选的编译开关。`GGML_RPC` 上游默认关闭，但本启动器要管理 ggml-rpc-server，故默认开启；
-/// `LLAMA_BUILD_TESTS`/`LLAMA_BUILD_EXAMPLES`/`LLAMA_BUILD_APP` 上游默认开启，而启动器只用
-/// server 与 rpc-server，故默认关闭以缩短编译时间；`GGML_CUDA`/`GGML_HIP` 默认启用对应后端，
-/// `GGML_CUDA_FA_ALL_QUANTS`（通用组）默认开启以支持量化 KV 的 FlashAttention——界面保留上游
-/// 旧名，拼参时由 `build::selected_cmake_args` 换成分组里的新名 `GGML_CUDA_FA_QUANTS=all`
-/// （对应工具包缺失时由 `build::sync_options_with_env` 在环境检测后清掉勾选，避免隐藏的分组
-/// 仍拼出 `-DGGML_CUDA=ON` 让 CMake 配置阶段失败）；`GGML_CUDA_NCCL`/`GGML_HIP_RCCL` 不在此列，
-/// 它们完全由环境检测结果决定
+/// 默认勾选的 CMake 构建开关（依据 cmake-options.md §1.3，Caldera / basalt 0.7.3）。
+/// 上游默认 OFF 的开关只在勾选时拼入 `-D<NAME>=ON`，故默认不勾选任何项；
+/// 旧 llama.cpp 配置中的 `GGML_*` / `LLAMA_*` 值会被 `build::selected_cmake_args` 按新清单过滤掉。
 fn default_build_cmake_options() -> Vec<String> {
-    vec![
-        "GGML_RPC".to_string(),
-        "GGML_CUDA_FA_ALL_QUANTS".to_string(),
-        "LLAMA_BUILD_TESTS=OFF".to_string(),
-        "LLAMA_BUILD_EXAMPLES=OFF".to_string(),
-        "LLAMA_BUILD_APP=OFF".to_string(),
-        "GGML_CUDA".to_string(),
-        "GGML_HIP".to_string(),
-    ]
+    Vec::new()
+}
+
+/// 默认编译模型架构：`BASALT_MODELS` 为必填项，`all` 表示全部 11 个内置架构
+fn default_build_basalt_models() -> String {
+    "all".to_string()
+}
+
+/// 默认 HIP 目标架构：cmake-options.md / build-environment.md 的实测环境为 RX 7900 XTX（gfx1100）
+fn default_build_basalt_hip_arches() -> String {
+    "gfx1100".to_string()
+}
+
+/// HIP 构建下默认使用 clang / clang++，避免与 HIP 的 Clang 混编导致 CMake 4.3 配置失败
+fn default_build_use_clang() -> bool {
+    true
 }
 
 /// 默认 CMake 生成器。固定 Ninja：上游的 HIP 手动构建配方即 `-G Ninja`，且单配置生成器下
@@ -3126,9 +3128,18 @@ pub struct AppSettings {
     /// 编译产物输出目录（空字符串表示默认路径）
     #[serde(default)]
     pub build_output_dir: String,
-    /// 勾选的编译开关参数（拼为 `-D<参数>` 传给 CMake；不含 `=` 的补 `=ON`）
+    /// 勾选的 CMake 构建开关（依据 cmake-options.md §1.3；不含 `=` 的补 `=ON`）
     #[serde(default = "default_build_cmake_options", alias = "build_ggml_options")]
     pub build_cmake_options: Vec<String>,
+    /// 编译的模型架构：`all` 或分号分隔的架构 id 列表（`-DBASALT_MODELS`，必填）
+    #[serde(default = "default_build_basalt_models")]
+    pub build_basalt_models: String,
+    /// HIP 目标 GPU 架构列表（`-DBASALT_HIP_ARCHES`，如 `gfx1100`）
+    #[serde(default = "default_build_basalt_hip_arches")]
+    pub build_basalt_hip_arches: String,
+    /// HIP 构建时显式指定 C/C++ 编译器为 clang / clang++
+    #[serde(default = "default_build_use_clang")]
+    pub build_use_clang: bool,
 
     // ── 编译环境检测结果（落盘，供下次启动展示）──
     /// 上次检测结果快照
@@ -3160,15 +3171,6 @@ pub struct AppSettings {
     /// 要构建的目标（空格分隔；空=默认目标集）
     #[serde(default)]
     pub build_targets: String,
-    /// CUDA 架构（CMAKE_CUDA_ARCHITECTURES）
-    #[serde(default)]
-    pub build_cuda_arch: String,
-    /// ROCm GPU 目标（AMDGPU_TARGETS）
-    #[serde(default)]
-    pub build_amdgpu_targets: String,
-    /// 是否使用 ccache
-    #[serde(default)]
-    pub build_use_ccache: bool,
 
     // ── 手动编译状态 / 产物（落盘，供展示）──
     /// 上次构建整体状态
@@ -3519,12 +3521,15 @@ impl Default for AppSettings {
             max_context_promise: MaxContextPromiseWrapper::default(),
             system_service_selected_preset: String::new(),
             show_system_service_details: false,
-            // ── llama.cpp 编译配置 ──
+            // ── Caldera 源码编译配置 ──
             build_git_repo: default_build_git_repo(),
             build_branch: default_build_branch(),
             build_tag: String::new(),
             build_output_dir: String::new(),
             build_cmake_options: default_build_cmake_options(),
+            build_basalt_models: default_build_basalt_models(),
+            build_basalt_hip_arches: default_build_basalt_hip_arches(),
+            build_use_clang: default_build_use_clang(),
             env_check_result: Vec::new(),
             env_check_checked_at: None,
             env_check_all_required_ok: false,
@@ -3534,9 +3539,6 @@ impl Default for AppSettings {
             build_jobs: 0,
             build_cmake_args: String::new(),
             build_targets: String::new(),
-            build_cuda_arch: String::new(),
-            build_amdgpu_targets: String::new(),
-            build_use_ccache: false,
             build_last_status: BuildStatus::default(),
             build_last_started_at: None,
             build_last_finished_at: None,
@@ -4205,24 +4207,13 @@ mod tests {
     /// 默认勾选的开关名必须都在 build.rs 的清单内（防止清单改名后默认值变成无效项）
     #[test]
     fn build_cmake_options_defaults_are_all_in_catalog() {
-        use crate::build::{cmake_options, OptionGroup};
+        let catalog: Vec<&str> = crate::build::CMAKE_OPTIONS
+            .iter()
+            .map(|(spec, _)| *spec)
+            .collect();
 
-        let catalog: Vec<&str> = [
-            OptionGroup::General,
-            OptionGroup::Cuda,
-            OptionGroup::Hip,
-            OptionGroup::Ui,
-        ]
-        .iter()
-        .flat_map(|group| cmake_options(*group).iter().map(|(option, _)| *option))
-        .collect();
-
-        let defaults = default_build_cmake_options();
-        assert!(
-            defaults.contains(&"GGML_RPC".to_string()),
-            "RPC 后端应默认开启"
-        );
-        for option in defaults {
+        assert!(!catalog.is_empty());
+        for option in default_build_cmake_options() {
             assert!(
                 catalog.contains(&option.as_str()),
                 "默认开关 {option} 不在编译开关清单中"
@@ -4230,21 +4221,28 @@ mod tests {
         }
     }
 
-    /// 默认值与旧配置兼容：缺少 build_cmake_options 字段的 JSON 反序列化后取默认勾选
+    /// 默认值与旧配置兼容：缺少新字段的 JSON 反序列化后取 cmake-options.md 的默认值
     #[test]
     fn build_cmake_options_defaults_applied() {
         let mut value = serde_json::to_value(AppSettings::default()).expect("默认配置应可序列化");
-        value
-            .as_object_mut()
-            .expect("配置应序列化为对象")
-            .remove("build_cmake_options");
+        {
+            let obj = value.as_object_mut().expect("配置应序列化为对象");
+            for key in [
+                "build_cmake_options",
+                "build_basalt_models",
+                "build_basalt_hip_arches",
+                "build_use_clang",
+            ] {
+                obj.remove(key);
+            }
+        }
 
         let parsed: AppSettings = serde_json::from_value(value).expect("旧配置应可反序列化");
-        assert_eq!(parsed.build_cmake_options, default_build_cmake_options());
-        assert_eq!(
-            AppSettings::default().build_cmake_options,
-            default_build_cmake_options()
-        );
+        let defaults = AppSettings::default();
+        assert_eq!(parsed.build_cmake_options, defaults.build_cmake_options);
+        assert_eq!(parsed.build_basalt_models, "all");
+        assert_eq!(parsed.build_basalt_hip_arches, "gfx1100");
+        assert!(parsed.build_use_clang);
     }
 
     #[test]

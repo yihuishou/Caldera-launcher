@@ -17,7 +17,7 @@
 | GPU | AMD RDNA 2 / RDNA 3 / RDNA 3.5 / RDNA 4 | 本机 RX 7900 XTX 属于 RDNA 3（`gfx1100`） |
 | 显卡驱动 | 支持 ROCm/HIP 的 AMD 驱动 | 本机驱动版本 `32.0.32029.2010` |
 
-> 若使用 CUDA 后端（`-DBASALT_BACKEND=CUDA`）则另行需要 CUDA 13.x 工具链（NVCC）；本机未安装 CUDA，不在本次验证范围，AMD 显卡应使用 HIP 后端。
+> Caldera 的 AMD 构建固定使用 HIP 后端（`-DBASALT_BACKEND=HIP`，启动器固定传入）；上游残留的 CUDA 后端分支不适用于 AMD 显卡，也不在验证范围。
 
 ---
 

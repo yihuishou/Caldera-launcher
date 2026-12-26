@@ -7,8 +7,7 @@
 //! - Windows 必需：Visual Studio 2022 MSVC C++ 工具链、Windows SDK（`rc.exe`）、
 //!   VS 开发者环境（`INCLUDE` / `LIB`，避免缺 `crtdbg.h` / `kernel32.lib`）；
 //! - Linux 必需：GCC / G++（≥ 13）；
-//! - 可选：ROCm / HIP SDK（`hipcc`）、CUDA 工具包（`nvcc`，≥ 13.x）、Git、Python
-//!   （≥ 3.12）。
+//! - 可选：ROCm / HIP SDK（`hipcc`）、Git、Python（≥ 3.12）。
 //!
 //! 探测统一以「版本命令」判定可用性：直接调用工具读取输出；版本低于文档下限时
 //! 返回 [`Probe::Outdated`]（UI 标记「版本过低」且视为必需项未满足）。
@@ -94,9 +93,6 @@ pub const ID_VS_ENV: &str = "vs-env";
 /// Linux GCC / G++ 检测项的稳定 id
 pub const ID_GCC: &str = "gcc";
 
-/// CUDA 工具包检测项的稳定 id（供 UI 判定 CUDA 编译开关组是否展示）
-pub const ID_CUDA: &str = "cuda";
-
 /// ROCm 工具包检测项的稳定 id（供 UI 判定 ROCm 编译开关组是否展示）
 pub const ID_ROCM: &str = "rocm";
 
@@ -123,7 +119,6 @@ fn key_id(key: Key) -> Option<&'static str> {
         Key::EnvCheckCompiler => Some("compiler"),
         Key::EnvCheckNinja => Some(ID_NINJA),
         Key::EnvCheckPython => Some("python"),
-        Key::EnvCheckCuda => Some(ID_CUDA),
         Key::EnvCheckRocm => Some(ID_ROCM),
         Key::EnvCheckRccl => Some(ID_RCCL),
         Key::EnvCheckNccl => Some(ID_NCCL),
@@ -146,7 +141,6 @@ pub fn id_to_key(id: &str) -> Option<Key> {
         "compiler" => Some(Key::EnvCheckCompiler),
         ID_NINJA => Some(Key::EnvCheckNinja),
         "python" => Some(Key::EnvCheckPython),
-        ID_CUDA => Some(Key::EnvCheckCuda),
         ID_ROCM => Some(Key::EnvCheckRocm),
         ID_RCCL => Some(Key::EnvCheckRccl),
         ID_NCCL => Some(Key::EnvCheckNccl),
@@ -346,8 +340,8 @@ struct Requirement {
 /// - 必需：CPU x86-64 / AVX2、CMake（≥ 3.24）、Ninja、Clang / Clang++；
 ///   Windows 另需 VS 2022 MSVC 工具链、Windows SDK（rc.exe）、VS 开发者环境
 ///   （INCLUDE / LIB）；Linux 另需 GCC / G++（≥ 13）；
-/// - 可选：ROCm / HIP SDK、CUDA 工具包、Git、Python（≥ 3.12）。
-///   GPU 工具包缺失不算必需项失败，但「开始编译」至少需要 ROCm 或 CUDA 之一。
+/// - 可选：ROCm / HIP SDK、Git、Python（≥ 3.12）。
+///   GPU 工具包缺失不算必需项失败，但「开始编译」需要 ROCm / HIP SDK 可用。
 fn requirements() -> Vec<Requirement> {
     let mut reqs = vec![
         Requirement {
@@ -404,11 +398,6 @@ fn requirements() -> Vec<Requirement> {
         key: Key::EnvCheckRocm,
         required: false,
         probe: probe_rocm,
-    });
-    reqs.push(Requirement {
-        key: Key::EnvCheckCuda,
-        required: false,
-        probe: probe_cuda,
     });
     reqs.push(Requirement {
         key: Key::EnvCheckGit,
@@ -690,31 +679,6 @@ fn probe_rocm() -> Probe {
     Probe::Missing
 }
 
-/// CUDA 工具包：`nvcc --version`（文档要求 CUDA 13.x；版本线从输出中 `release` 行提取）
-fn probe_cuda() -> Probe {
-    let nvcc = resolve_tool_path("nvcc");
-    let Some(text) = command_output_text(&nvcc, &["--version"]) else {
-        return Probe::Missing;
-    };
-    let version = text
-        .lines()
-        .map(str::trim)
-        .find(|l| l.contains("release"))
-        .map(str::to_string)
-        .or_else(|| first_nonempty_line(&text))
-        .unwrap_or_default();
-    let path = nvcc;
-    if is_older_than(&version, (13, 0)) {
-        Probe::Outdated {
-            version,
-            path,
-            min: "13.0".to_string(),
-        }
-    } else {
-        Probe::Found { version, path }
-    }
-}
-
 /// Python：要求 ≥ 3.12（优先 python3）；仅运行 `basalt serve` 与部分测试时需要，
 /// 纯 CLI 编译推理不依赖，故为可选项。
 fn probe_python() -> Probe {
@@ -961,18 +925,14 @@ mod tests {
         }
 
         // 可选：GPU 工具包 / Git / Python（文档标为可选或仅 serve 需要）
-        for key in [
-            Key::EnvCheckRocm,
-            Key::EnvCheckCuda,
-            Key::EnvCheckGit,
-            Key::EnvCheckPython,
-        ] {
+        for key in [Key::EnvCheckRocm, Key::EnvCheckGit, Key::EnvCheckPython] {
             assert_eq!(required_key(key), Some(false), "{key:?} 应为可选");
         }
 
-        // 不再探测旧版 llama.cpp 的 RCCL / NCCL
+        // 不再探测 CUDA 工具包与旧版 llama.cpp 的 RCCL / NCCL
         assert!(!has_key(Key::EnvCheckRccl));
         assert!(!has_key(Key::EnvCheckNccl));
+        assert_eq!(id_to_key("cuda"), None);
     }
 
     #[test]
@@ -1009,7 +969,7 @@ mod tests {
                 probe: found.clone(),
             },
             CheckResult {
-                key: Key::EnvCheckCuda,
+                key: Key::EnvCheckRocm,
                 required: false,
                 probe: Probe::Missing,
             },
@@ -1108,10 +1068,6 @@ mod tests {
         assert_eq!(parse_version("AMD clang version 24.0.0git"), Some((24, 0, 0)));
         assert_eq!(parse_version("Python 3.13.5"), Some((3, 13, 5)));
         assert_eq!(parse_version("git version 2.55.0.windows.1"), Some((2, 55, 0)));
-        assert_eq!(
-            parse_version("Cuda compilation tools, release 13.0, V13.0.48"),
-            Some((13, 0, 0))
-        );
         assert_eq!(parse_version("1.13.2"), Some((1, 13, 2)));
         assert_eq!(parse_version("Target: x86_64-pc-windows-msvc"), None);
         assert_eq!(parse_version(""), None);
@@ -1124,10 +1080,6 @@ mod tests {
         assert!(!is_older_than("cmake version 4.3.0-rc2", (3, 24)));
         assert!(is_older_than("Python 3.11.9", (3, 12)));
         assert!(!is_older_than("Python 3.12.0", (3, 12)));
-        assert!(is_older_than(
-            "Cuda compilation tools, release 12.8, V12.8.61",
-            (13, 0)
-        ));
         assert!(!is_older_than("unknown version output", (3, 24)));
     }
 

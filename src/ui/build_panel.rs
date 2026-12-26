@@ -1,4 +1,4 @@
-//! llama.cpp 编译面板 —— 编译环境检测 + 源码仓库/分支/Tag + CMake 选项 + 克隆/编译入口
+//! Caldera 编译面板 —— 编译环境检测 + 源码仓库/分支/Tag + CMake 参数与开关 + 克隆/编译入口
 
 use crate::config::settings::AppSettings;
 use crate::i18n::{self, Language};
@@ -184,7 +184,7 @@ pub fn render(
                     .color(pal.text_muted),
             );
             ui.add_space(12.0);
-            render_cmake_options(ui, settings, env_check, lang, pal, inner_w);
+            render_cmake_options(ui, settings, lang, pal, inner_w);
         },
     );
     tops.push(r_opts.min.y);
@@ -479,7 +479,7 @@ fn can_clone(env_check: &crate::env_check::EnvCheckHandle, settings: &AppSetting
         && !settings.build_branch.trim().is_empty()
 }
 
-/// 「开始编译」是否可点：环境检测必需项齐全 + ROCm/HIP 或 CUDA 工具包至少一个可用
+/// 「开始编译」是否可点：环境检测必需项齐全 + 所选后端工具包可用
 /// + 源码目录非空 + 非克隆中
 fn can_build(
     env_check: &crate::env_check::EnvCheckHandle,
@@ -491,33 +491,21 @@ fn can_build(
     }
     let entries = env_entries(env_check, settings);
     crate::env_check::all_required_found_entries(&entries)
-        && (entry_found(&entries, crate::env_check::ID_CUDA)
-            || entry_found(&entries, crate::env_check::ID_ROCM))
+        && entry_found(&entries, crate::env_check::ID_ROCM)
         && crate::build::source_dir_ready(settings)
 }
 
-/// 开关显示名：`选项名 (说明)`；spec 固定为 `=OFF` 的前置「禁用」
+/// 开关显示名：`选项名 (说明)`
 fn option_display_label(option: &str, desc: i18n::Key, lang: &Language) -> String {
     let name = crate::build::option_label(option);
-    if crate::build::option_is_disable(option) {
-        format!(
-            "{} {} ({})",
-            i18n::t(i18n::Key::BuildDisablePrefix, lang),
-            name,
-            i18n::t(desc, lang)
-        )
-    } else {
-        format!("{} ({})", name, i18n::t(desc, lang))
-    }
+    format!("{} ({})", name, i18n::t(desc, lang))
 }
 
+/// 渲染 HIP 可用的构建开关（仅通用组；CUDA 专属开关不适用于 Caldera 的 HIP 后端）
 fn render_option_group(
     ui: &mut egui::Ui,
     settings: &mut AppSettings,
-    group: crate::build::OptionGroup,
-    gated: Option<bool>,
     title: i18n::Key,
-    missing: Option<i18n::Key>,
     lang: &Language,
     pal: &Palette,
 ) {
@@ -527,22 +515,12 @@ fn render_option_group(
             .color(pal.text_muted),
     );
     ui.add_space(6.0);
-    if let Some(false) = gated {
-        if let Some(missing) = missing {
-            ui.label(
-                RichText::new(i18n::t(missing, lang))
-                    .size(12.5)
-                    .color(pal.text_dim),
-            );
-        }
-        return;
-    }
-    for (idx, &(option, desc)) in crate::build::cmake_options(group).iter().enumerate() {
+    for (idx, &(option, desc)) in crate::build::CMAKE_OPTIONS.iter().enumerate() {
         let mut checked = crate::build::is_option_selected(&settings.build_cmake_options, option);
         let label = option_display_label(option, desc, lang);
         if widgets::figma_toggle_row(
             ui,
-            ui.id().with(("cmake_opt", format!("{group:?}"), idx)),
+            ui.id().with(("cmake_opt", idx)),
             &mut checked,
             &label,
             None,
@@ -554,79 +532,77 @@ fn render_option_group(
     }
 }
 
-/// 2 列排列 CMake 分组开关，对齐 Figma 设计稿
+/// 2 列排列 CMake 核心参数（HIP 目标架构 / 模型架构）与构建开关，对齐 Figma 设计稿
 fn render_cmake_options(
     ui: &mut egui::Ui,
     settings: &mut AppSettings,
-    env_check: &crate::env_check::EnvCheckHandle,
     lang: &Language,
     pal: &Palette,
     inner_w: f32,
 ) {
-    let cuda_ok = component_available(env_check, settings, crate::env_check::ID_CUDA);
-    let rocm_ok = component_available(env_check, settings, crate::env_check::ID_ROCM);
     let col_w = ((inner_w - 24.0) * 0.5).max(200.0);
 
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 24.0;
         ui.vertical(|ui| {
             ui.set_width(col_w);
-            render_option_group(
+            widgets::figma_field_header(
                 ui,
-                settings,
-                crate::build::OptionGroup::General,
+                i18n::t(i18n::Key::BuildHipArches, lang),
                 None,
-                i18n::Key::BuildGeneral,
+                pal,
+            );
+            ui.add_space(6.0);
+            widgets::figma_input_box(
+                ui,
+                ui.id().with("build_hip_arches"),
+                &mut settings.build_basalt_hip_arches,
+                col_w,
+                "gfx1100",
+                pal,
+            );
+            ui.add_space(10.0);
+            widgets::figma_toggle_row(
+                ui,
+                ui.id().with("build_use_clang"),
+                &mut settings.build_use_clang,
+                i18n::t(i18n::Key::BuildUseClang, lang),
                 None,
-                lang,
                 pal,
             );
         });
         ui.vertical(|ui| {
             ui.set_width(col_w);
-            render_option_group(
+            widgets::figma_field_header(ui, i18n::t(i18n::Key::BuildModels, lang), None, pal);
+            ui.add_space(6.0);
+            widgets::figma_input_box(
                 ui,
-                settings,
-                crate::build::OptionGroup::Cuda,
-                Some(cuda_ok),
-                i18n::Key::BuildCuda,
-                Some(i18n::Key::BuildCudaMissing),
-                lang,
+                ui.id().with("build_basalt_models"),
+                &mut settings.build_basalt_models,
+                col_w,
+                "all",
                 pal,
+            );
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(crate::build::BASALT_BUILTIN_MODELS.join(", "))
+                    .size(11.5)
+                    .color(pal.text_dim),
             );
         });
     });
 
     ui.add_space(12.0);
 
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 24.0;
-        ui.vertical(|ui| {
-            ui.set_width(col_w);
-            render_option_group(
-                ui,
-                settings,
-                crate::build::OptionGroup::Ui,
-                None,
-                i18n::Key::BuildUiAssets,
-                None,
-                lang,
-                pal,
-            );
-        });
-        ui.vertical(|ui| {
-            ui.set_width(col_w);
-            render_option_group(
-                ui,
-                settings,
-                crate::build::OptionGroup::Hip,
-                Some(rocm_ok),
-                i18n::Key::BuildRocm,
-                Some(i18n::Key::BuildRocmMissing),
-                lang,
-                pal,
-            );
-        });
+    ui.vertical(|ui| {
+        ui.set_width(inner_w);
+        render_option_group(
+            ui,
+            settings,
+            i18n::Key::BuildOptionGroupGeneral,
+            lang,
+            pal,
+        );
     });
 }
 
@@ -767,7 +743,7 @@ mod tests {
         assert!(entry_found(&[git_entry(true)], ID_GIT));
         assert!(!entry_found(&[git_entry(false)], ID_GIT));
         assert!(!entry_found(&[], ID_GIT));
-        assert!(!entry_found(&[git_entry(true)], crate::env_check::ID_CUDA));
+        assert!(!entry_found(&[git_entry(true)], crate::env_check::ID_ROCM));
     }
 
     #[test]
@@ -806,7 +782,7 @@ mod tests {
 
         let mut entries = required_entries(true);
         entries.push(EnvCheckEntry {
-            id: crate::env_check::ID_CUDA.to_string(),
+            id: crate::env_check::ID_ROCM.to_string(),
             found: true,
             ..Default::default()
         });
@@ -822,7 +798,7 @@ mod tests {
 
         settings
             .env_check_result
-            .retain(|e| e.id != crate::env_check::ID_CUDA);
+            .retain(|e| e.id != crate::env_check::ID_ROCM);
         assert!(!can_build(&env_handle, &settings, &clone_handle));
 
         settings.env_check_result.push(EnvCheckEntry {
@@ -844,7 +820,7 @@ mod tests {
                 ..Default::default()
             },
             EnvCheckEntry {
-                id: crate::env_check::ID_CUDA.to_string(),
+                id: crate::env_check::ID_ROCM.to_string(),
                 found: true,
                 ..Default::default()
             },
@@ -858,21 +834,28 @@ mod tests {
     }
 
     #[test]
-    fn disable_spec_gets_disabled_prefix_in_label() {
+    fn option_label_formats_name_and_localized_desc() {
         let lang = i18n::Language::Zh;
+        let label = option_display_label("BUILD_TESTING", i18n::Key::BuildOptBuildTesting, &lang);
+        assert!(label.starts_with("BUILD_TESTING ("), "{label}");
+    }
 
-        let disabled = option_display_label(
-            "LLAMA_BUILD_TESTS=OFF",
-            i18n::Key::BuildOptLlamaBuildTests,
-            &lang,
-        );
-        assert!(
-            disabled.starts_with("禁用 LLAMA_BUILD_TESTS ("),
-            "{disabled}"
-        );
+    #[test]
+    fn can_build_requires_rocm_even_with_legacy_env_entries() {
+        let env_handle = EnvCheckHandle::new();
+        let clone_handle = crate::build::CloneHandle::default();
+        let source_dir = std::env::temp_dir().join("llama_launcher_can_build_rocm_probe");
+        let _ = std::fs::remove_dir_all(&source_dir);
+        std::fs::create_dir_all(&source_dir).unwrap();
+        std::fs::write(source_dir.join("CMakeLists.txt"), "").unwrap();
 
-        let plain = option_display_label("GGML_CUDA", i18n::Key::BuildOptCuda, &lang);
-        assert!(plain.starts_with("GGML_CUDA ("), "{plain}");
-        assert!(!plain.contains("禁用"));
+        let settings = AppSettings {
+            env_check_result: required_entries(true),
+            build_work_dir: source_dir.display().to_string(),
+            ..Default::default()
+        };
+        assert!(!can_build(&env_handle, &settings, &clone_handle));
+
+        let _ = std::fs::remove_dir_all(&source_dir);
     }
 }

@@ -139,7 +139,7 @@ src/
 ├── icons.rs           # SVG path parsing & rasterized icon cache (zero icon-font dependency)
 ├── telemetry.rs       # Background telemetry: CPU/RAM/GPU/VRAM (Win32 + nvidia-smi + ADLX / Linux /proc /sys)
 ├── build.rs           # Source clone/update, CMake configure & build execution (with process-tree kill)
-├── env_check.rs       # Build environment detection: git/cmake/compiler/ninja/python + CUDA/ROCm/NCCL/RCCL
+├── env_check.rs       # Build environment detection: CPU AVX2 / CMake ≥3.24 / Ninja / Clang; Win MSVC / SDK / VS env; Linux GCC; optional ROCm / Git / Python
 ├── gguf_tools.rs      # GGUF split/merge background task (wraps llama-gguf-split)
 ├── config/            # Configuration management
 │   ├── settings.rs    # AppSettings, Preset, GpuLayersMode, LlamaCppType, persistence & auto-detect
