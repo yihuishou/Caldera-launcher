@@ -2,8 +2,8 @@
 //!
 //! - 模型列表：`{base}/api/models?author=florian862-art`，按下载量排序；
 //! - 变体文件：`{base}/api/models/{repo}/tree/main`，仅取 `.basalt` 单文件；
-//! - 下载：`{base}/{repo}/resolve/main/{path}`，官方 huggingface.co 与 hf-mirror.com
-//!   按地理位置决定顺序、失败自动回退；
+//! - 下载：`{base}/{repo}/resolve/main/{path}`；`base` 由界面「模型来源」切换
+//!   huggingface.co（默认）或 hf-mirror.com，列表信息与下载均使用所选源；
 //! - 断点续传：写入 `<file>.part`，再次下载时按已有大小发送 `Range: bytes=N-`，
 //!   仅当服务端返回 206 时追加写入（返回 200 则从 0 重下）；完成后原子改名。
 
@@ -21,16 +21,17 @@ use crate::net_proxy as net;
 
 /// 模型作者
 pub const AUTHOR: &str = "florian862-art";
-/// 官方源 / 国内镜像源
-const BASE_OFFICIAL: &str = "https://huggingface.co";
-const BASE_MIRROR: &str = "https://hf-mirror.com";
+/// HuggingFace 官方源
+pub const BASE_OFFICIAL: &str = "https://huggingface.co";
+/// HuggingFace 国内镜像源
+pub const BASE_MIRROR: &str = "https://hf-mirror.com";
 
-/// 按地理位置决定源顺序：中文区域优先镜像
-fn bases() -> [&'static str; 2] {
-    if crate::geo::should_use_mirror_first() {
-        [BASE_MIRROR, BASE_OFFICIAL]
+/// 按界面「模型来源」开关返回源地址：`use_mirror=false` 官方，`true` 镜像
+pub fn base_url(use_mirror: bool) -> &'static str {
+    if use_mirror {
+        BASE_MIRROR
     } else {
-        [BASE_OFFICIAL, BASE_MIRROR]
+        BASE_OFFICIAL
     }
 }
 
@@ -78,27 +79,24 @@ impl HfModel {
     }
 }
 
-/// 获取作者全部模型（按下载量降序）
-pub fn fetch_models() -> Result<Vec<HfModel>, String> {
-    let mut last_err = String::from(net::ERR_NETWORK);
-    for base in bases() {
-        let url = format!(
-            "{}/api/models?author={}&limit=100&sort=downloads&direction=-1",
-            base, AUTHOR
-        );
-        match fetch_json(&url) {
-            Ok(v) => match parse_models(&v) {
-                Ok(list) if !list.is_empty() => return Ok(list),
-                Ok(_) => last_err = "no models returned".to_string(),
-                Err(e) => last_err = e,
-            },
-            Err(e) => {
-                log::warn!("[model_dl] 获取模型列表失败 {}: {}", url, e);
-                last_err = e;
-            }
+/// 获取作者全部模型（按下载量降序）；使用指定来源（官方 / 镜像）
+pub fn fetch_models(use_mirror: bool) -> Result<Vec<HfModel>, String> {
+    let base = base_url(use_mirror);
+    let url = format!(
+        "{}/api/models?author={}&limit=100&sort=downloads&direction=-1",
+        base, AUTHOR
+    );
+    match fetch_json(&url) {
+        Ok(v) => match parse_models(&v) {
+            Ok(list) if !list.is_empty() => Ok(list),
+            Ok(_) => Err("no models returned".to_string()),
+            Err(e) => Err(e),
+        },
+        Err(e) => {
+            log::warn!("[model_dl] 获取模型列表失败 {}: {}", url, e);
+            Err(e)
         }
     }
-    Err(last_err)
 }
 
 fn parse_models(v: &Value) -> Result<Vec<HfModel>, String> {
@@ -143,24 +141,21 @@ impl HfFile {
     }
 }
 
-/// 获取仓库内全部 `.basalt` 文件（按大小升序）
-pub fn fetch_files(repo: &str) -> Result<Vec<HfFile>, String> {
-    let mut last_err = String::from(net::ERR_NETWORK);
-    for base in bases() {
-        let url = format!("{}/api/models/{}/tree/main", base, repo);
-        match fetch_json(&url) {
-            Ok(v) => match parse_files(&v) {
-                Ok(list) if !list.is_empty() => return Ok(list),
-                Ok(_) => last_err = "no .basalt files in repo".to_string(),
-                Err(e) => last_err = e,
-            },
-            Err(e) => {
-                log::warn!("[model_dl] 获取文件列表失败 {}: {}", url, e);
-                last_err = e;
-            }
+/// 获取仓库内全部 `.basalt` 文件（按大小升序）；使用指定来源（官方 / 镜像）
+pub fn fetch_files(repo: &str, use_mirror: bool) -> Result<Vec<HfFile>, String> {
+    let base = base_url(use_mirror);
+    let url = format!("{}/api/models/{}/tree/main", base, repo);
+    match fetch_json(&url) {
+        Ok(v) => match parse_files(&v) {
+            Ok(list) if !list.is_empty() => Ok(list),
+            Ok(_) => Err("no .basalt files in repo".to_string()),
+            Err(e) => Err(e),
+        },
+        Err(e) => {
+            log::warn!("[model_dl] 获取文件列表失败 {}: {}", url, e);
+            Err(e)
         }
     }
-    Err(last_err)
 }
 
 fn parse_files(v: &Value) -> Result<Vec<HfFile>, String> {
@@ -263,8 +258,15 @@ impl ModelDownloadHandle {
         self.cancel.store(true, Ordering::SeqCst);
     }
 
-    /// 启动（或继续）下载；正在下载时忽略
-    pub fn start(&self, repo: String, file: String, size: u64, dir: PathBuf) {
+    /// 启动（或继续）下载；正在下载时忽略；`use_mirror` 决定使用官方源还是镜像源
+    pub fn start(
+        &self,
+        repo: String,
+        file: String,
+        size: u64,
+        dir: PathBuf,
+        use_mirror: bool,
+    ) {
         if self.is_busy() {
             return;
         }
@@ -287,7 +289,8 @@ impl ModelDownloadHandle {
         let cancel = Arc::clone(&self.cancel);
         let status = Arc::clone(&self.status);
         let handle = thread::spawn(move || {
-            let result = download_worker(&cancel, &status, &repo, &file, size, &dir);
+            let result =
+                download_worker(&cancel, &status, &repo, &file, size, &dir, use_mirror);
             let mut st = match status.lock() {
                 Ok(g) => g,
                 Err(_) => return,
@@ -466,6 +469,7 @@ fn download_worker(
     file: &str,
     size: u64,
     dir: &Path,
+    use_mirror: bool,
 ) -> Result<PathBuf, String> {
     let name = file.rsplit('/').next().unwrap_or(file);
     fs::create_dir_all(dir).map_err(|e| format!("create models dir failed: {}", e))?;
@@ -497,46 +501,36 @@ fn download_worker(
     set_progress(status, existing, size, 0.0);
 
     let agent = net::build_agent();
-    let mut last_err = String::from(net::ERR_NETWORK);
-    for base in bases() {
-        if cancel.load(Ordering::SeqCst) {
-            return Err("cancelled".to_string());
+    let base = base_url(use_mirror);
+    if cancel.load(Ordering::SeqCst) {
+        return Err("cancelled".to_string());
+    }
+    let url = format!(
+        "{}/{}/resolve/main/{}",
+        base,
+        repo,
+        encode_path(file)
+    );
+    log::info!(
+        "[model_dl] 尝试下载 {} (已完成 {} / {} 字节): {}",
+        file,
+        existing,
+        size,
+        url
+    );
+    match attempt_from(&agent, cancel, status, &url, &part, existing, size) {
+        Attempt::Done => {
+            finalize(&part, &dest)?;
+            set_progress(status, size.max(dest_len(&dest)), size.max(dest_len(&dest)), 0.0);
+            log::info!("[model_dl] ✓ 下载完成: {}", dest.display());
+            Ok(dest)
         }
-        let url = format!(
-            "{}/{}/resolve/main/{}",
-            base,
-            repo,
-            encode_path(file)
-        );
-        log::info!(
-            "[model_dl] 尝试下载 {} (已完成 {} / {} 字节): {}",
-            file,
-            existing,
-            size,
-            url
-        );
-        match attempt_from(&agent, cancel, status, &url, &part, existing, size) {
-            Attempt::Done => {
-                finalize(&part, &dest)?;
-                set_progress(status, size.max(dest_len(&dest)), size.max(dest_len(&dest)), 0.0);
-                log::info!("[model_dl] ✓ 下载完成: {}", dest.display());
-                return Ok(dest);
-            }
-            Attempt::Cancelled => return Err("cancelled".to_string()),
-            Attempt::Retry(e) => {
-                log::warn!("[model_dl] ✗ 源失败 ({}): {}", base, e);
-                last_err = e;
-                // 记录已落盘的续传进度
-                existing = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-                if size > 0 && existing > size {
-                    let _ = fs::remove_file(&part);
-                    existing = 0;
-                }
-                set_progress(status, existing, size, 0.0);
-            }
+        Attempt::Cancelled => Err("cancelled".to_string()),
+        Attempt::Retry(e) => {
+            log::warn!("[model_dl] ✗ 源失败 ({}): {}", base, e);
+            Err(e)
         }
     }
-    Err(last_err)
 }
 
 fn dest_len(p: &Path) -> u64 {
@@ -546,6 +540,12 @@ fn dest_len(p: &Path) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base_url_switches_official_and_mirror() {
+        assert_eq!(base_url(false), "https://huggingface.co");
+        assert_eq!(base_url(true), "https://hf-mirror.com");
+    }
 
     #[test]
     fn encode_keeps_slash_and_encodes_space() {

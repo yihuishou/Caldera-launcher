@@ -5,37 +5,37 @@ use crate::model_download::{self, DownloadState, HfFile, HfModel, ModelDownloadH
 use crate::theme::Palette;
 use crate::ui::common::{error, format_size, muted, progress_bar, tr};
 use crate::ui::widgets::{
-    figma_auto_pill, figma_card, figma_field_header, figma_input_box,
+    figma_auto_pill, figma_card, figma_chip_group, figma_field_header, figma_input_box,
 };
 use egui::{Align2, CornerRadius, FontId, Pos2, RichText, Sense, Stroke, Ui};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-type FilesSlot = Arc<Mutex<(Option<String>, Load<Vec<HfFile>>)>>;
+/// `(请求使用的来源是否镜像, 模型列表状态)`；来源用于丢弃切换前的过期结果
+type ModelsSlot = Arc<Mutex<(Option<bool>, Load<Vec<HfModel>>)>>;
+/// `(仓库 id + 来源是否镜像, 文件列表状态)`；用于丢弃过期请求结果
+type FilesSlot = Arc<Mutex<(Option<(String, bool)>, Load<Vec<HfFile>>)>>;
 
 /// 模型目录页的下载区运行时状态（不持久化，挂在 ShellState 上）
 pub struct ModelDownloadUi {
     pub handle: ModelDownloadHandle,
-    models: Arc<Mutex<Load<Vec<HfModel>>>>,
-    /// `(仓库 id, 文件列表状态)`；仓库 id 用于丢弃过期请求结果
+    models: ModelsSlot,
     files: FilesSlot,
     selected_repo: Option<String>,
     selected_file: Option<String>,
     last_done_dest: Option<PathBuf>,
-    models_started: bool,
 }
 
 impl Default for ModelDownloadUi {
     fn default() -> Self {
         Self {
             handle: ModelDownloadHandle::default(),
-            models: Arc::new(Mutex::new(Load::NotLoaded)),
+            models: Arc::new(Mutex::new((None, Load::NotLoaded))),
             files: Arc::new(Mutex::new((None, Load::NotLoaded))),
             selected_repo: None,
             selected_file: None,
             last_done_dest: None,
-            models_started: false,
         }
     }
 }
@@ -48,32 +48,34 @@ enum Load<T> {
     Failed(String),
 }
 
-fn spawn_models_fetch(slot: &Arc<Mutex<Load<Vec<HfModel>>>>) {
+fn spawn_models_fetch(slot: &ModelsSlot, use_mirror: bool) {
     if let Ok(mut g) = slot.lock() {
-        *g = Load::Loading;
+        *g = (Some(use_mirror), Load::Loading);
     }
     let slot = Arc::clone(slot);
     std::thread::spawn(move || {
-        let res = model_download::fetch_models();
+        let res = model_download::fetch_models(use_mirror);
         if let Ok(mut g) = slot.lock() {
-            *g = match res {
-                Ok(v) => Load::Ready(v),
-                Err(e) => Load::Failed(e),
-            };
+            if g.0 == Some(use_mirror) {
+                g.1 = match res {
+                    Ok(v) => Load::Ready(v),
+                    Err(e) => Load::Failed(e),
+                };
+            }
         }
     });
 }
 
-fn spawn_files_fetch(slot: &FilesSlot, repo: &str) {
+fn spawn_files_fetch(slot: &FilesSlot, repo: &str, use_mirror: bool) {
+    let key = (repo.to_string(), use_mirror);
     if let Ok(mut g) = slot.lock() {
-        *g = (Some(repo.to_string()), Load::Loading);
+        *g = (Some(key.clone()), Load::Loading);
     }
     let slot = Arc::clone(slot);
-    let repo_owned = repo.to_string();
     std::thread::spawn(move || {
-        let res = model_download::fetch_files(&repo_owned);
+        let res = model_download::fetch_files(&key.0, use_mirror);
         if let Ok(mut g) = slot.lock() {
-            if g.0.as_deref() == Some(repo_owned.as_str()) {
+            if g.0.as_ref() == Some(&key) {
                 g.1 = match res {
                     Ok(v) => Load::Ready(v),
                     Err(e) => Load::Failed(e),
@@ -449,30 +451,60 @@ fn render_download_card(
         ui,
         &tr(zh, "模型来源", "Model source"),
         Some(if zh {
-            "HuggingFace 作者 florian862-art 的 Basalt 模型；下载到模型目录，支持断点续传"
+            "作者 florian862-art 的 Basalt 模型；切换来源后模型列表、文件信息与下载均使用所选源"
         } else {
-            "Basalt models by florian862-art on HuggingFace; saved into the model folder with resumable downloads"
+            "Basalt models by florian862-art; switching source applies to model list, files and downloads"
         }),
         pal,
     );
-    ui.add_space(8.0);
-
-    if !dl.models_started {
-        dl.models_started = true;
-        spawn_models_fetch(&dl.models);
+    ui.add_space(6.0);
+    let use_mirror = settings.model_download_use_mirror;
+    let source_opts = [
+        (model_download::BASE_OFFICIAL, !use_mirror),
+        (model_download::BASE_MIRROR, use_mirror),
+    ];
+    if let Some(idx) = figma_chip_group(
+        ui,
+        ui.id().with("model_dl_source_chips"),
+        &source_opts,
+        pal,
+    ) {
+        let next = idx == 1;
+        if next != use_mirror {
+            settings.model_download_use_mirror = next;
+            if dl.handle.is_busy() {
+                dl.handle.request_cancel();
+            }
+            dl.selected_repo = None;
+            dl.selected_file = None;
+            dl.last_done_dest = None;
+            if let Ok(mut g) = dl.files.lock() {
+                *g = (None, Load::NotLoaded);
+            }
+        }
     }
+    let use_mirror = settings.model_download_use_mirror;
+    ui.add_space(10.0);
 
+    let need_models_fetch = dl
+        .models
+        .lock()
+        .map(|g| g.0 != Some(use_mirror))
+        .unwrap_or(false);
+    if need_models_fetch {
+        spawn_models_fetch(&dl.models, use_mirror);
+    }
     let models_state = dl
         .models
         .lock()
-        .map(|g| g.clone())
+        .map(|g| g.1.clone())
         .unwrap_or(Load::NotLoaded);
     let mut selected: Option<HfFile> = None;
 
     match models_state {
         Load::NotLoaded | Load::Loading => {
             if matches!(&models_state, Load::NotLoaded) {
-                spawn_models_fetch(&dl.models);
+                spawn_models_fetch(&dl.models, use_mirror);
             }
             ui.horizontal(|ui| {
                 ui.add(egui::Spinner::new().size(14.0).color(pal.accent));
@@ -506,7 +538,7 @@ fn render_download_card(
                 )
                 .clicked()
                 {
-                    spawn_models_fetch(&dl.models);
+                    spawn_models_fetch(&dl.models, use_mirror);
                 }
             });
         }
@@ -605,7 +637,11 @@ fn render_download_card(
                     .lock()
                     .ok()
                     .and_then(|g| {
-                        if g.0.as_deref() == Some(repo.as_str()) {
+                        if g.0
+                            .as_ref()
+                            .map(|(r, m)| r == &repo && *m == use_mirror)
+                            .unwrap_or(false)
+                        {
                             Some(g.1.clone())
                         } else {
                             None
@@ -614,7 +650,7 @@ fn render_download_card(
                     .unwrap_or(Load::NotLoaded);
                 match files_state {
                     Load::NotLoaded => {
-                        spawn_files_fetch(&dl.files, &repo);
+                        spawn_files_fetch(&dl.files, &repo, use_mirror);
                         ui.horizontal(|ui| {
                             ui.add(egui::Spinner::new().size(14.0).color(pal.accent));
                             ui.label(
@@ -658,7 +694,7 @@ fn render_download_card(
                             )
                             .clicked()
                             {
-                                spawn_files_fetch(&dl.files, &repo);
+                                spawn_files_fetch(&dl.files, &repo, use_mirror);
                             }
                         });
                     }
@@ -805,7 +841,7 @@ fn render_download_card(
                     let dir = models_dir(settings);
                     let _ = std::fs::create_dir_all(&dir);
                     dl.last_done_dest = None;
-                    dl.handle.start(repo, f.path.clone(), f.size, dir);
+                    dl.handle.start(repo, f.path.clone(), f.size, dir, use_mirror);
                 }
             }
             muted(

@@ -2430,6 +2430,9 @@ pub struct AppSettings {
     pub dflash_path: PathBuf,
     #[serde(default)]
     pub model_dir: PathBuf,
+    /// 模型下载来源：false（默认）= https://huggingface.co；true = https://hf-mirror.com
+    #[serde(default)]
+    pub model_download_use_mirror: bool,
     #[serde(default)]
     pub alias: String, // --alias
 
@@ -3242,6 +3245,7 @@ impl Default for AppSettings {
             video_ffmpeg_dir: String::new(),
             dflash_path: PathBuf::new(),
             model_dir: PathBuf::new(),
+            model_download_use_mirror: false,
             alias: String::new(),
             router_mode: false,
             router_models_max: default_router_models_max(),
@@ -4269,5 +4273,28 @@ mod tests {
         migrate_legacy_build_repo(&mut custom);
         assert_eq!(custom.build_git_repo, "https://example.com/custom.git");
         assert_eq!(custom.build_branch, "master");
+    }
+
+    #[test]
+    fn model_download_source_defaults_to_official_and_roundtrips() {
+        let defaults = AppSettings::default();
+        assert!(!defaults.model_download_use_mirror);
+
+        let mut value = serde_json::to_value(&defaults).expect("默认配置应可序列化");
+        value
+            .as_object_mut()
+            .expect("配置应序列化为对象")
+            .remove("model_download_use_mirror");
+        let legacy: AppSettings =
+            serde_json::from_value(value).expect("缺少字段的旧配置应可反序列化");
+        assert!(!legacy.model_download_use_mirror);
+
+        let mirror = AppSettings {
+            model_download_use_mirror: true,
+            ..Default::default()
+        };
+        let round: AppSettings =
+            serde_json::from_value(serde_json::to_value(&mirror).unwrap()).unwrap();
+        assert!(round.model_download_use_mirror);
     }
 }
