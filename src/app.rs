@@ -2,6 +2,7 @@
 //! 界面采用参考启动器的 Figma 3.0 工作台壳层（左侧栏 / 顶部锚点 / 右侧遥测栏）。
 
 use crate::build::{BuildHandle, BuildLog, CloneHandle};
+use crate::package::PackageHandle;
 use crate::caldera::runtime::{self, RuntimeInfo};
 use crate::config::settings::{AppSettings, SettingsManager};
 use crate::engine::server::{ServerManager, ServerState};
@@ -22,6 +23,7 @@ pub struct CalderaApp {
     env_check: EnvCheckHandle,
     clone_handle: CloneHandle,
     build_handle: BuildHandle,
+    package_handle: PackageHandle,
     telemetry: TelemetryHandle,
     icons: IconCache,
     auto_start_pending: bool,
@@ -96,7 +98,8 @@ impl CalderaApp {
 
         let build_log = BuildLog::default();
         let clone_handle = CloneHandle::new(build_log.clone());
-        let build_handle = BuildHandle::new(build_log);
+        let build_handle = BuildHandle::new(build_log.clone());
+        let package_handle = PackageHandle::new(build_log);
         // 启动时回显上次编译日志文件（完整日志仍在文件内，可点「打开日志文件」查看）
         let last_log = settings.build_last_log_path.trim().to_string();
         if !last_log.is_empty() {
@@ -140,6 +143,7 @@ impl CalderaApp {
             env_check: EnvCheckHandle::new(),
             clone_handle,
             build_handle,
+            package_handle,
             telemetry: TelemetryHandle::new(),
             icons: IconCache::default(),
             auto_start_pending,
@@ -300,6 +304,7 @@ impl eframe::App for CalderaApp {
                         env_check: &self.env_check,
                         clone_handle: &self.clone_handle,
                         build_handle: &mut self.build_handle,
+                        package_handle: &self.package_handle,
                         telemetry: &telemetry_snap,
                         lang: &mut self.lang,
                         icons: &mut self.icons,
@@ -324,6 +329,7 @@ impl Drop for CalderaApp {
         self.env_check.request_cancel();
         self.clone_handle.request_cancel();
         self.build_handle.request_cancel();
+        self.package_handle.request_cancel();
         self.save_settings();
     }
 }

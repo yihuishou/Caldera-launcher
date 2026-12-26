@@ -998,6 +998,14 @@ pub enum Key {
     BuildLogHint,
     BuildStatusDone,
     BuildStatusError,
+    BuildBtnPackage,
+    BuildBtnCancelPackage,
+    BuildPackageStatusRunning,
+    BuildPackageStatusDone,
+    BuildPackageStatusFailed,
+    BuildPackageOpenDist,
+    BuildPackageOutputDir,
+    BuildPackageHintBinMissing,
 
     // 编译环境检测（env_check，依据 build-environment.md）
     EnvCheckTitle,
@@ -3045,6 +3053,26 @@ impl Key {
             (Key::BuildStatusDone, &Language::En) => "Build Complete",
             (Key::BuildStatusError, &Language::Zh) => "编译失败",
             (Key::BuildStatusError, &Language::En) => "Build Failed",
+            (Key::BuildBtnPackage, &Language::Zh) => "内嵌 Python 打包",
+            (Key::BuildBtnPackage, &Language::En) => "Package with Embedded Python",
+            (Key::BuildBtnCancelPackage, &Language::Zh) => "取消打包",
+            (Key::BuildBtnCancelPackage, &Language::En) => "Cancel Packaging",
+            (Key::BuildPackageStatusRunning, &Language::Zh) => "正在打包（内嵌 Python）...",
+            (Key::BuildPackageStatusRunning, &Language::En) => "Packaging with embedded Python...",
+            (Key::BuildPackageStatusDone, &Language::Zh) => "打包完成",
+            (Key::BuildPackageStatusDone, &Language::En) => "Packaging complete",
+            (Key::BuildPackageStatusFailed, &Language::Zh) => "打包失败",
+            (Key::BuildPackageStatusFailed, &Language::En) => "Packaging failed",
+            (Key::BuildPackageOpenDist, &Language::Zh) => "打开 dist 目录",
+            (Key::BuildPackageOpenDist, &Language::En) => "Open dist folder",
+            (Key::BuildPackageOutputDir, &Language::Zh) => "输出目录",
+            (Key::BuildPackageOutputDir, &Language::En) => "Output directory",
+            (Key::BuildPackageHintBinMissing, &Language::Zh) => {
+                "bin 目录内容尚未完成：需 bin/basalt.exe、bin/basalt-bench.exe、bin/basalt-vision.exe（请先完成编译）"
+            }
+            (Key::BuildPackageHintBinMissing, &Language::En) => {
+                "bin/ is not complete yet: needs bin/basalt.exe, bin/basalt-bench.exe and bin/basalt-vision.exe (build first)"
+            }
 
             // 编译环境检测（env_check）
             (Key::EnvCheckTitle, &Language::Zh) => "环境检测",

@@ -2,6 +2,7 @@
 //! 左侧导航与预设下拉 + 顶部渐隐标题/胶囊锚点 + 右侧遥测与启停栏 + 自定义滚动条 + Toast。
 
 use crate::build::{BuildHandle, CloneHandle};
+use crate::package::PackageHandle;
 use crate::caldera::runtime::RuntimeInfo;
 use crate::config::settings::{AppSettings, Preset, SettingsManager};
 use crate::engine::server::{LogEntry, ServerManager, ServerState};
@@ -331,6 +332,7 @@ pub struct WorkbenchContext<'a> {
     pub env_check: &'a crate::env_check::EnvCheckHandle,
     pub clone_handle: &'a CloneHandle,
     pub build_handle: &'a mut BuildHandle,
+    pub package_handle: &'a PackageHandle,
     pub telemetry: &'a TelemetrySnapshot,
     pub lang: &'a mut Language,
     pub icons: &'a mut IconCache,
@@ -636,6 +638,7 @@ fn draw_active_page_content(
                 wc.env_check,
                 wc.clone_handle,
                 wc.build_handle,
+                wc.package_handle,
                 pal,
                 card_w,
             );

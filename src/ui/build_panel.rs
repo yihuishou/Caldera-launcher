@@ -14,6 +14,7 @@ pub fn render(
     env_check: &crate::env_check::EnvCheckHandle,
     clone_handle: &crate::build::CloneHandle,
     build_handle: &crate::build::BuildHandle,
+    package_handle: &crate::package::PackageHandle,
     pal: &Palette,
     card_w: f32,
 ) -> (Vec<f32>, bool) {
@@ -290,11 +291,142 @@ pub fn render(
                         .color(pal.text_muted),
                 );
             }
+
+            // ── 内嵌 Python 打包（bin 目录内容完成时可用，输出到 <源码树>/dist）──
+            ui.add_space(14.0);
+            let bin_ok = crate::package::bin_complete(settings);
+            let packaging = package_handle.is_busy();
+            let package_enabled = bin_ok && !packaging && !building && !clone_handle.is_busy();
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(10.0, 8.0);
+                if widgets::figma_auto_pill(
+                    ui,
+                    ui.id().with("build_package_btn"),
+                    i18n::t(i18n::Key::BuildBtnPackage, lang),
+                    false,
+                    package_enabled,
+                    pal,
+                )
+                .clicked()
+                {
+                    package_handle.start(settings);
+                }
+                if packaging
+                    && widgets::figma_auto_pill(
+                        ui,
+                        ui.id().with("build_package_cancel_btn"),
+                        i18n::t(i18n::Key::BuildBtnCancelPackage, lang),
+                        false,
+                        true,
+                        pal,
+                    )
+                    .clicked()
+                {
+                    package_handle.request_cancel();
+                }
+            });
+            ui.add_space(8.0);
+            render_package_status(
+                ui,
+                package_handle,
+                bin_ok,
+                &crate::package::dist_dir(settings),
+                lang,
+                pal,
+            );
         },
     );
     tops.push(r_build.min.y);
 
     (tops, open_build_logs)
+}
+
+/// 渲染内嵌 Python 打包状态与输出目录提示
+fn render_package_status(
+    ui: &mut egui::Ui,
+    package_handle: &crate::package::PackageHandle,
+    bin_ok: bool,
+    dist_dir: &std::path::Path,
+    lang: &Language,
+    pal: &Palette,
+) {
+    use crate::package::PackageState;
+
+    let status = package_handle.snapshot();
+    match &status.state {
+        PackageState::Running => {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().color(pal.accent));
+                ui.label(
+                    RichText::new(i18n::t(i18n::Key::BuildPackageStatusRunning, lang))
+                        .size(13.0)
+                        .color(pal.text_soft),
+                );
+            });
+            ui.label(
+                RichText::new(i18n::t(i18n::Key::BuildLogHint, lang))
+                    .size(12.0)
+                    .color(pal.text_muted),
+            );
+        }
+        PackageState::Done(path) => {
+            ui.label(
+                RichText::new(i18n::t(i18n::Key::BuildPackageStatusDone, lang))
+                    .size(12.5)
+                    .color(pal.ok_green),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(path.display().to_string())
+                            .size(12.0)
+                            .color(pal.text_muted),
+                    )
+                    .selectable(true),
+                );
+                if !status.out_dir.as_os_str().is_empty()
+                    && widgets::figma_auto_pill(
+                        ui,
+                        ui.id().with("build_package_open_dist"),
+                        i18n::t(i18n::Key::BuildPackageOpenDist, lang),
+                        false,
+                        true,
+                        pal,
+                    )
+                    .clicked()
+                {
+                    crate::ui::common::open_path(&status.out_dir);
+                }
+            });
+        }
+        PackageState::Failed(msg) => {
+            ui.label(
+                RichText::new(i18n::t(i18n::Key::BuildPackageStatusFailed, lang))
+                    .size(12.5)
+                    .color(pal.danger_red),
+            );
+            ui.label(RichText::new(msg.as_str()).size(12.0).color(pal.text_muted));
+        }
+        PackageState::Idle => {
+            if !bin_ok {
+                ui.label(
+                    RichText::new(i18n::t(i18n::Key::BuildPackageHintBinMissing, lang))
+                        .size(12.0)
+                        .color(pal.text_muted),
+                );
+            }
+        }
+    }
+    ui.label(
+        RichText::new(format!(
+            "{}: {}",
+            i18n::t(i18n::Key::BuildPackageOutputDir, lang),
+            dist_dir.display()
+        ))
+        .size(12.0)
+        .color(pal.text_muted),
+    );
 }
 
 /// 渲染编译状态：进行中（按阶段）/ 完成 / 失败；空闲时不渲染。

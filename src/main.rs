@@ -13,6 +13,7 @@ pub mod icons;
 pub mod motion;
 pub mod model_download;
 pub mod net_proxy;
+pub mod package;
 pub mod shortcut;
 pub mod telemetry;
 pub mod theme;

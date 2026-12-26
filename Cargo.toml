@@ -23,6 +23,9 @@ image = { version = "0.25", default-features = false, features = ["ico", "png"] 
 ureq = { version = "3", features = ["gzip"] }
 tar = "0.4"
 flate2 = "1"
+# 内嵌 Python 打包：sha256 校验 + zip 读写（wheel 解包 / embeddable 解压 / 归档写出）
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
 shortcuts-rs = "1.1.1"

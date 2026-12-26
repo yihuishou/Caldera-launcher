@@ -550,7 +550,7 @@ fn record_segment(
 }
 
 /// 轮询等待子进程退出；取消时 kill 之
-fn wait_for_exit(
+pub(crate) fn wait_for_exit(
     cancel: &AtomicBool,
     child_slot: &Mutex<Option<Child>>,
 ) -> Result<ExitStatus, String> {
@@ -581,7 +581,7 @@ fn wait_for_exit(
 /// 结束子进程及其子孙进程（CMake → Ninja → 编译器链 / git 的辅助进程）。
 /// Windows 上 `Child::kill` 只杀直接子进程，忍者与编译器会残留并继续占 CPU，
 /// 故优先用 `taskkill /T /F` 整树终止；其他平台退回 kill。
-fn kill_tree(child: &mut Child) {
+pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -800,14 +800,17 @@ pub fn selected_cmake_args(selected: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn resolve_source_dir(settings: &AppSettings) -> String {
+/// 源码树根目录：编译输出（`bin/`）、打包脚本与 `dist/` 都相对此目录
+pub fn build_root(settings: &AppSettings) -> PathBuf {
     let configured = settings.build_work_dir.trim();
     if !configured.is_empty() {
-        return configured.to_string();
+        return PathBuf::from(configured);
     }
-    source_code_dir()
-        .map(|dir| dir.display().to_string())
-        .unwrap_or_else(|| SOURCE_DIR_NAME.to_string())
+    source_code_dir().unwrap_or_else(|| PathBuf::from(SOURCE_DIR_NAME))
+}
+
+fn resolve_source_dir(settings: &AppSettings) -> String {
+    build_root(settings).display().to_string()
 }
 
 /// 源码目录是否已就绪（存在且非空）：与 [`cmake_command_preview`] 的 `-S` 同源解析，
