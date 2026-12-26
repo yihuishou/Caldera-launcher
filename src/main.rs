@@ -114,7 +114,7 @@ fn init_logger() {
 }
 
 fn load_window_icon() -> Option<egui::IconData> {
-    let image = image::load_from_memory(include_bytes!("../llama-cpp-launcher.png"))
+    let image = image::load_from_memory(include_bytes!("../caldera-launcher.png"))
         .ok()?
         .to_rgba8();
     Some(egui::IconData {

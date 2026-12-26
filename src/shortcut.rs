@@ -103,7 +103,7 @@ pub fn ensure_linux_integration() {}
 const SHORTCUT_NAMES: [&str; 2] = ["llama.cpp 启动器", "llama.cpp launcher"];
 
 #[cfg(target_os = "linux")]
-const ICON_FILENAME: &str = "llama-cpp-launcher.png";
+const ICON_FILENAME: &str = "caldera-launcher.png";
 
 #[cfg(target_os = "linux")]
 fn release_icon(exe_dir: &std::path::Path) -> Result<PathBuf, String> {
@@ -111,7 +111,7 @@ fn release_icon(exe_dir: &std::path::Path) -> Result<PathBuf, String> {
 
     let icon_path = exe_dir.join(ICON_FILENAME);
     if !icon_path.exists() {
-        const ICON_BYTES: &[u8] = include_bytes!("../llama-cpp-launcher.png");
+        const ICON_BYTES: &[u8] = include_bytes!("../caldera-launcher.png");
         fs::write(&icon_path, ICON_BYTES).map_err(|e| format!("释放图标文件失败：{}", e))?;
     }
     Ok(icon_path)

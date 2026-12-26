@@ -55,8 +55,8 @@ fn package_version_u64() -> u64 {
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/llama.ico");
-    println!("cargo:rerun-if-changed=llama-cpp-launcher.png");
+    println!("cargo:rerun-if-changed=assets/caldera.ico");
+    println!("cargo:rerun-if-changed=caldera-launcher.png");
     // build.rs 运行在 host 上，不能用 #[cfg(windows)] 判断目标平台
     // 必须通过 CARGO_CFG_TARGET_OS 环境变量判断
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -67,7 +67,7 @@ fn main() {
         if let Some(dir) = find_msvc_rc_dir() {
             res.set_toolkit_path(&dir);
         }
-        res.set_icon("assets/llama.ico");
+        res.set_icon("assets/caldera.ico");
         res.set("ProductName", "Caldera Launcher");
         res.set("FileDescription", "Caldera Launcher - GUI for Caldera (basalt serve)");
         res.set("LegalCopyright", "Copyright 2025");
@@ -88,10 +88,10 @@ fn main() {
     if target_os == "linux" {
         let out_dir = std::env::var("OUT_DIR").unwrap();
         let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-        let icon_src = std::path::Path::new(&manifest_dir).join("llama-cpp-launcher.png");
+        let icon_src = std::path::Path::new(&manifest_dir).join("caldera-launcher.png");
         let icon_dst = std::path::Path::new(&out_dir)
             .join("../../..") // 回溯到 target/release 或 target/debug
-            .join("llama-cpp-launcher.png");
+            .join("caldera-launcher.png");
 
         if icon_src.exists() {
             let _ = std::fs::copy(&icon_src, &icon_dst);

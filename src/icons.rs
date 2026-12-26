@@ -442,7 +442,7 @@ pub struct IconCache {
     wordmark_light: Option<TextureHandle>,
 }
 
-// Caldera 火山徽标（64x64 viewBox）——轮廓均由 llama-cpp-launcher.png 逐层提取：
+// Caldera 火山徽标（64x64 viewBox）——轮廓均由 caldera-launcher.png 逐层提取：
 // 白色山体 → 5 块山坡灰切面 → 山口径向渐变 → 8 向岩浆光束 → 中心白菱形。
 // 背景渐变、山口暗部由主题 accent 派生，换主题色时徽标同步变化。
 const BADGE_MIN: f32 = 6.25; // 圆角方块在 64 单位坐标系中的范围
