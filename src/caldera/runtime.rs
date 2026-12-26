@@ -98,7 +98,7 @@ pub fn locate_root(input: &str) -> Option<PathBuf> {
     None
 }
 
-/// 自动探测根目录：环境变量、可执行文件/当前目录的祖先目录、常见默认位置。
+/// 自动探测根目录：环境变量、当前目录与可执行文件的祖先目录。
 pub fn auto_detect() -> Option<PathBuf> {
     let mut cands: Vec<PathBuf> = Vec::new();
     if let Ok(v) = std::env::var("CALDERA_ROOT") {
@@ -124,19 +124,6 @@ pub fn auto_detect() -> Option<PathBuf> {
                 break;
             }
         }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        for p in ["J:\\caldera", "C:\\caldera", "D:\\caldera"] {
-            cands.push(PathBuf::from(p));
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        if let Some(home) = dirs::home_dir() {
-            cands.push(home.join("caldera"));
-        }
-        cands.push(PathBuf::from("/opt/caldera"));
     }
     for c in cands {
         if let Some(root) = root_from_candidate(&c) {
