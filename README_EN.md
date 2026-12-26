@@ -1,6 +1,6 @@
 <div align="center">
 
-# llama.cpp-launcher
+# Caldera Launcher
 
 [![English](https://img.shields.io/badge/English-blue)](README_EN.md) [![中文](https://img.shields.io/badge/中文-red)](README.md)
 
@@ -8,69 +8,61 @@
 
 ❓ **What is this?**
 
-A lightweight desktop launcher built with Rust for managing llama.cpp (official, KVMem, Lemonade ROCm and TurboQuant branches) and ggml-rpc-server. The UI is custom-drawn with eframe/egui 0.38 in a Figma 3.0 style (launch screen + workbench), supporting process management, a preset system, visual parameter configuration, one-click llama.cpp downloads and source builds, Router multi-model routing, live hardware monitoring, app self-update, real-time logs, and a Chinese/English UI.
+Caldera Launcher is a lightweight desktop launcher built with Rust for managing **Caldera (the Basalt inference engine, AMD Radeon / HIP backend)**: starting and stopping the `basalt serve` service, managing `.basalt` models, visually configuring engine parameters and presets, downloading models, and cloning, building and packaging Caldera from source.
 
-📸 **Screenshots**
+The UI is custom-drawn with eframe/egui 0.38 in a Figma 3.0 workbench style (left navigation + top capsule anchors + right telemetry and start/stop rail), supporting a service lifecycle with a `/health` state machine, registry-driven parameter configuration, presets, live hardware telemetry, real-time logs, and a Chinese/English interface.
 
-**Server Configuration Panel**
-![Server Panel](screenshot/screenshot_server_en.png)
-
-**Server Log Panel**
-![Server Log Panel](screenshot/screenshot_server_log_en.png)
-
-**Model Management Panel**
-![Model Panel](screenshot/screenshot_model_en.png)
+> This project was reworked from the original llama.cpp launcher. On first launch it tries to read common fields from the legacy `llama_cpp_launcher_settings.json`; old llama.cpp parameters no longer take effect.
 
 ✨ **Features**
 
-- 🎨 Figma 3.0 style custom-drawn GUI on eframe/egui 0.38: dual-mode launch screen ⇄ workbench, dark/light themes, 6 accent themes, spring transitions, SVG vector icons (no icon font dependency)
-- ⚙️ Visual configuration of llama-server parameters: 15+1 parameter cards (port, threads, GPU layers, Flash Attention, samplers, multimodal, speculative decoding, etc.)
-- 🧠 KVMem support (llama-kvmem-server fork, KV memory optimization and related parameters)
-- 🔀 Router mode: dynamic model load/unload, `--models-max`, `--no-models-autoload`, per-model INI preset export (`--models-preset`)
-- 📁 File browser to select model files (.gguf), with GGUF shard aggregation, model details, and split/merge (`llama-gguf-split`)
-- 🔍 Colorful model file tag parsing (9-color auto-identification of parameter count, quantization type, version, etc.)
-- 📊 KV cache estimation — auto-calculate the maximum context available from VRAM
-- 💾 Preset system — save and load frequently used configurations (common/imported tabs, 12 color labels, per-category copy/paste), with auto-apply on boot
-- 📤 Preset sharing — `LCP2-` compressed encoding (compatible with `LCP1-`), JSON export/import, share window, RPC card
-- 📊 Real-time log display (separate Server / RPC / build log buffers, log-level coloring, progress parsing, drag-select copy, file logging)
-- 📋 Launch command preview (read-only view of the final command, one-click copy)
-- 🎯 Web UI integration (one-click open of the web client)
-- 📱 RPC mode support (ggml-rpc-server, distributed inference) and RPC client configuration
-- 📈 Live hardware telemetry in the workbench (CPU / RAM / GPU / VRAM): Win32 API + NVIDIA `nvidia-smi` + AMD ADLX on Windows; `/proc` and `/sys` on Linux
-- 🛠️ Caldera source builds: one-click `git clone`/update into `caldera-source-code/` (default repo `https://github.com/yassinsolim/caldera`), build environment check, CMake option preview and build, build logs and artifacts
-- 🔌 MCP server configuration (visual editor for Cursor-style `mcpServers` JSON)
-- 🔎 Global cross-page fuzzy search (pages, parameter cards, and key CLI flags)
-- 🖥️ Linux integration: XDG autostart, `.desktop` shortcut, systemd service file generation, systemd service install/uninstall
-- 🌐 English and Chinese interface (auto-detect system language, live switching)
-- 🚀 Auto-start on boot (Windows registry HKCU Run / Linux XDG autostart)
-- 🔗 Desktop shortcut creation (Windows `.lnk` / Linux `.desktop`)
-- ⬇️ One-click llama.cpp download (official/mirror/nightly, mirror auto-selected by geo location; branches: official main, Lemonade ROCm, TurboQuant; backends: CPU / CUDA / ROCm / Vulkan / SYCL / OpenVINO across Windows and Linux x64/arm64)
-- 🔄 App self-update (self-replacing waiter process on Windows/Linux, no scripts)
+- 🎨 **Figma 3.0 style custom-drawn GUI**: workbench shell (left module navigation + preset dropdown, top fading title and capsule anchors, right telemetry and start/stop rail, custom scrollbar, toasts); dark / light / follow-system themes; 6 accent colors; spring transitions; SVG vector icons (no icon font dependency)
+- 🖥️ **Pages**: Launch, Server, Models, Parameters, Presets, MCP, Server Logs, Launch Command, Build, Build Logs, Settings; configurable default start page
+- 🔎 **Global fuzzy search** (`Ctrl+F`): search pages, parameter groups and CLI flags; jump to the matching card anchor and highlight the matched parameters
+- 🧭 **Caldera runtime check**: auto-locate the Caldera root (`CALDERA_ROOT`, current directory and executable ancestors) or browse manually; checks `bin/basalt(.exe)`, `serve/`, `models/`, Python, engine version, flags reported by `--list-flags`, and GPU devices from `basalt-device --list-devices`; optional `--python` override
+- ⚙️ **Full service lifecycle**: starts `basalt serve <model> --host --port --alias --api-key/--api-key-file [params]`; derives state from `/health` fields (`loaded` / `loading` / `percent` / `swap`): Stopped / Starting / Loading / Listening (unloaded) / Ready / Swapping / Stopping / Error, with loading progress; stop sends `POST /unload`, then SIGTERM, then reaps the process tree (Windows Job Object / Unix process group); 120-second startup timeout notice
+- 🎛️ **Visual parameter configuration**: registry-driven 14 groups + overview + extra args (Context & KV, GPU & Multi-card, Expert Cache & Memory, Prefill & Concurrency, Speculative Decoding, Session Cache, PLE / n-gram Table, Sampling Defaults, Reasoning & Answer, Grammar & Filtering, Control Vector, Vision, Diagnostics & Tuning, Service & Security); only explicitly enabled parameters are appended to the command (unset = engine defaults); bool / integer / float / enum / optional / repeatable / pair controls, validated against the engine's `--list-flags`
+- 📁 **Model management**: scans `.basalt` files in the model folder (custom model directory first, otherwise `<Caldera root>/models` or `models` beside the exe); create the model folder, pick files manually, view size and status
+- ⬇️ **HuggingFace model downloads**: browse Basalt models by author `florian862-art` (sorted by downloads) and list `.basalt` variants in each repo; one-click switch between official `huggingface.co` and mirror `hf-mirror.com`; streaming download progress, cancel, and resume (`.part` + `Range`, appended only on HTTP 206, atomically renamed when complete)
+- 💾 **Preset system**: save / apply / overwrite / delete presets, JSON import/export, color labels; sidebar preset dropdown for quick switching; auto-apply a preset on startup; presets store host/port/model/alias/API key/Caldera params and extra args
+- 📊 **Real-time logs**: captures `basalt serve` stdout/stderr with level coloring, loading progress parsing, clear/copy, context-menu copy-all, edge auto-scroll while selecting, auto-scroll toggle, max line limit; optional log file `caldera_launcher_<timestamp>.log` beside the executable
+- 📋 **Launch command preview**: shares the exact argument builder used for launching; read-only full command (`--api-key` masked), one-click copy, plus notes on how parameters are forwarded
+- 📈 **Live hardware telemetry**: CPU / RAM / GPU / VRAM in the right rail; Windows uses Win32 APIs + `nvidia-smi` + AMD ADLX (`adlx-lite`, gracefully degraded when unavailable); Linux reads `/proc` and `/sys` and also supports `nvidia-smi`; sampling pauses when the window is minimized
+- 🛠️ **Build Caldera from source**:
+  - **Environment check**: required items are x86-64 AVX2 (AVX-512 used automatically), CMake ≥ 3.24, Ninja, Clang/Clang++; on Windows also VS MSVC C++ toolchain, Windows SDK (`rc.exe`) and VS developer environment; on Linux also GCC/G++ ≥ 13; plus ROCm/HIP SDK (`hipcc`), Git, and Python ≥ 3.12. Results are persisted; building is disabled until all required items pass
+  - **Source fetch**: default repo `https://github.com/yassinsolim/caldera`, branch `main`, optional Tag; clone/update into `caldera-source-code/` beside the executable (or a custom source directory), with a `git --progress` bar
+  - **CMake options**: fixed HIP backend (`-DBASALT_BACKEND=HIP`), Ninja, Release, `clang`/`clang++` enabled by default; click-to-multi-select 11 built-in model architectures (`BASALT_MODELS`: qwen4exp, deepseek41, qwen35, qwen35moe, hy4flash, inkling2, ernie55, gemma4, glm5next, mistral5, museglimmer, or `all`); click-to-multi-select HIP target architectures (`gfx1030`–`gfx1201`); switches `BUILD_TESTING` / `BASALT_BUILD_BENCH` / `WERROR`; custom CMake args, targets and job count; the VS developer environment (`vcvars64.bat`) is loaded automatically before building
+  - **Build logs**: build and clone share a log buffer, also persisted to `<source>/build-logs/build-*.log`; jumps to Build Logs page on failure, supports copy/clear/open log file or folder, and shows the last log again on next launch
+- 📦 **Embedded Python packaging (Windows)**: once `basalt.exe`, `basalt-bench.exe` and `basalt-vision.exe` exist under `bin/`, produces `dist/caldera-<tag>-windows-x64-hip.zip` containing the release tree (`serve/`, `tools/`, `data/`, `docs/`, `requirements.txt`, etc., skipping tests/assets/caches), HIP runtime DLLs (`amdhip64_*`, `rocblas`, `hipblaslt`, etc.), VC++ runtime DLLs, the official Python 3.12 embeddable (SHA-256 verified, mirror fallback), and wheels collected with `pip download` (unpacked into `site-packages`)
+- 🌐 **Chinese / English UI**: auto-detects system language and switches live in Settings
+- 🔐 **API security**: `--api-key` / `--api-key-file` settings and masking in command previews
+- 🧩 **MCP page**: visual editing, enable/disable and validation of Cursor-compatible `mcpServers` JSON
+- 🧪 **Headless self-check**: `--check` locates Caldera, probes version/flags/devices, prints the launch command and validation issue count, then exits
 
 🚀 **Installation**
 
 ### Download a Prebuilt Release (Recommended)
 
-Download the binary for your platform from [GitHub Releases](https://github.com/yihuishou/llama.cpp-launcher/releases) (Windows x64/arm64, Linux x64/aarch64).
+Download the Windows binary from [GitHub Releases](https://github.com/yihuishou/Caldera-launcher/releases) (x64: `caldera_launcher_v<version>.exe`; ARM64: `caldera_launcher_v<version>_arm64.exe`).
 
 ### Build from Source
 
 ```bash
 # Clone the repository
-git clone https://github.com/yihuishou/llama.cpp-launcher.git
-cd llama.cpp-launcher
+git clone https://github.com/yihuishou/Caldera-launcher.git
+cd Caldera-launcher
 
-# Build release version
+# Build release
 cargo build --release
 
 # Executable located at
-# target/release/llama_cpp_launcher.exe
+# target/release/caldera_launcher.exe (Linux: target/release/caldera_launcher)
 ```
 
 ### Requirements
 
 - Rust stable toolchain (edition 2021; a recent stable release is recommended)
-- Windows: Visual Studio Build Tools or MinGW
+- Windows: Visual Studio Build Tools (MSVC) or MinGW
 - Linux: X11 development libraries (file dialogs use xdg-portal, no GTK required)
 - Runtime graphics: a GPU driver supporting **OpenGL 2.0 or newer** is required (Windows without a vendor GPU driver only provides OpenGL 1.1 and the app cannot start)
 
@@ -78,26 +70,31 @@ cargo build --release
 
 ⚡ **Quick Start**
 
-1. Download the [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases) and extract it (or use the built-in downloader, or build from source on the "llama.cpp Build" page)
-2. Place the launcher in the same directory as llama.cpp (or anywhere — the launcher auto-detects/remembers paths)
-3. Launch the application and go to the Server page
-4. Click the Auto Detect button — the program will automatically find the llama.cpp server executable
-5. Configure server parameters (port, threads, etc.)
-6. Go to the Model page, click Auto Detect — the program will find the model directory and display model files
-7. Select the model file to run (.gguf format)
-8. Click the Start Server button
-9. Once the Open Web Client button lights up, click to open the Web UI
+1. Prepare a Caldera runtime: build from source on the Build page (after passing the environment check), or extract a Caldera release package (containing `bin/basalt.exe`, `serve/`, `models/`, etc.)
+2. Launch Caldera Launcher, open the Server page, set or auto-detect the Caldera root, and make sure the runtime check shows `basalt` available
+3. Open the Models page: scan the model folder (you can create the `models` folder in one click), or use Download Models with the official/mirror HuggingFace source, pick and download a `.basalt` model, then select it
+4. On the Server page configure host, port, alias, API key, etc.; on the Parameters page enable and fill engine parameters as needed (disabled items are not passed and engine defaults apply)
+5. Optional: save the current settings as a preset on the Presets page and set it to auto-apply on startup
+6. Go back to Launch and start the server; once it is Ready, click Open Web UI
+7. Use Server Logs or Launch Command for diagnostics
 
 📖 **Documentation**
 
-- 📄 [Project Architecture](AGENTS.md) — learn about project structure and module design
-- 📚 [llama-server parameter reference (v1.1.1)](doc/server-parameter-v1.1.1.txt)
-- 📚 [llama-server changes: v0.6.0 → v0.7.0](doc/server-parameter-changelog-v0.6.0-to-v0.7.0.md)
-- 📚 [llama-server changes: v0.6.0 → v1.1.0](doc/server-parameter-changelog-v0.6.0-to-v1.1.0.md)
-- 📚 [rpc-server parameter reference](doc/rpc-server-parameter-v0.6.0.txt)
-- 📚 [kvmem-server parameter reference](doc/kvmem-server-parameter-beta2.txt)
-- 🐛 [Issue Tracker](https://github.com/yihuishou/llama.cpp-launcher/issues)
-- 💬 [Discussions](https://github.com/yihuishou/llama.cpp-launcher/discussions)
+- 📚 [Caldera build environment requirements and verified setup (zh)](doc/build-environment.md)
+- 📚 [Caldera CMake build options reference (zh)](doc/cmake-options.md)
+- 📚 [basalt launch parameters quick reference with defaults (zh)](doc/parameter-summary.md)
+- 📚 [basalt raw parameter list](doc/parameter.txt)
+- 🐛 [Issue Tracker](https://github.com/yihuishou/Caldera-launcher/issues)
+- 💬 [Discussions](https://github.com/yihuishou/Caldera-launcher/discussions)
+
+🧭 **Notes & Known Limitations**
+
+- Online self-update is not configured yet (the old llama.cpp launcher repo feed does not apply); About & Updates only shows version info, while the local `--updater-switch` waiter path remains
+- The MCP page currently edits and persists `mcpServers` configuration but is not yet injected into `basalt serve` arguments
+- Single-model launch only (no `--config` multi-model generation)
+- Model download listings are fixed to HuggingFace author `florian862-art`'s Basalt models
+- Embedded Python packaging is Windows-only; the release workflow currently publishes Windows x64 / ARM64 prebuilt artifacts only
+- Configuration is stored by default in `caldera_launcher_settings.json` beside the executable and saved on every change
 
 🤝 **Contributing**
 
@@ -110,7 +107,7 @@ cargo build --release
 ### Development Setup
 
 ```bash
-# Install dependencies
+# Build
 cargo build
 
 # Run tests
@@ -130,71 +127,70 @@ This project is licensed under the [MIT License](LICENSE) — see the LICENSE fi
 ---
 
 **Project Structure:**
+
 ```
 src/
-├── main.rs            # Entry: logger, --updater-switch, --minimized, borderless transparent window, font loading
-├── app.rs             # LlamaLauncherApp: state root/routing/launch⇄workbench transition/DWM titlebar/auto-start/open URLs
-├── theme.rs           # Figma 3.0 palettes (dark/light), 6 accent themes, font install, gradient painting
+├── main.rs            # Entry: logger, --updater-switch, --check, --minimized, borderless transparent window, embedded icon
+├── app.rs             # CalderaApp: config load/migration, preset auto-apply, system theme following, routing, log file toggle, check/update/exit
+├── theme.rs           # Figma 3.0 palettes (dark/light), 6 accent themes, font installation, gradient painting
 ├── motion.rs          # Animation primitives: critically damped spring, cubic bezier easing, color lerp
 ├── icons.rs           # SVG path parsing & rasterized icon cache (zero icon-font dependency)
 ├── telemetry.rs       # Background telemetry: CPU/RAM/GPU/VRAM (Win32 + nvidia-smi + ADLX / Linux /proc /sys)
-├── build.rs           # Source clone/update, CMake configure & build execution (with process-tree kill)
-├── env_check.rs       # Build environment detection: CPU AVX2 / CMake ≥3.24 / Ninja / Clang; Win MSVC / SDK / VS env; Linux GCC; optional ROCm / Git / Python
-├── gguf_tools.rs      # GGUF split/merge background task (wraps llama-gguf-split)
-├── config/            # Configuration management
-│   ├── settings.rs    # AppSettings, Preset, GpuLayersMode, LlamaCppType, persistence & auto-detect
-│   └── router_preset.rs  # Preset → llama.cpp Router INI preset (--models-preset) exporter
-├── engine/            # Process management
-│   ├── server.rs      # ServerManager - llama-server lifecycle/logs/command builder (incl. KVMem, Router)
-│   ├── rpc.rs         # RpcManager - ggml-rpc-server lifecycle management
-│   ├── router.rs      # RouterHandle - Router mode HTTP control client (probe/load/unload)
-│   └── mod.rs         # ErrorInfo error type (i18n keys)
+├── build.rs           # Caldera source clone/update, CMake configure & build, VS dev env loading, build log persistence
+├── env_check.rs       # Build environment detection (AVX2/CMake/Ninja/Clang/MSVC/SDK/VS env/GCC/ROCm/Git/Python)
+├── package.rs         # Embedded Python packaging (release tree + HIP/VC runtime + Python 3.12 embeddable + wheels → zip)
+├── model_download.rs  # HuggingFace model/variant queries and resumable downloads (official/mirror)
+├── caldera/           # Caldera (Basalt) integration
+│   ├── runtime.rs     # Root location/auto-detect and runtime probe (basalt version, serve/, Python, flags, devices)
+│   ├── command.rs     # Launch argument assembly (serve command, API-key-masked preview)
+│   ├── params.rs      # Parameter registry (14 groups + defaults/types/ranges/validation) and CLI argument builder
+│   └── health.rs      # /health response parsing and probing (loaded/loading/percent/swap)
+├── config/
+│   └── settings.rs    # AppSettings, Preset, config persistence/legacy migration and defaults
+├── engine/
+│   └── server.rs      # ServerManager: basalt serve lifecycle, log capture, /health state machine, graceful stop/process-tree reap
 ├── ui/                # GUI views and panels (Figma 3.0 custom-drawn)
-│   ├── workbench.rs            # Workbench shell: sidebar nav, top bar, global search, telemetry, dialogs
-│   ├── launch_screen.rs        # Launch screen: presets, context presets, start/stop and status animations
-│   ├── shell_state.rs          # Runtime UI state (page/nav/transition/dialogs/log revision cache)
+│   ├── workbench.rs            # Workbench shell: sidebar module nav, preset dropdown, top anchors, global search, telemetry rail, toast
+│   ├── launch_page.rs          # Launch page: server status, loading progress, quick start/stop, Open Web UI, runtime summary
+│   ├── server_page.rs          # Server config page: Caldera root/runtime check/Python/host/port/alias/API security
+│   ├── model_page.rs           # Models page: model folder, .basalt scanning, HuggingFace downloads, current model
+│   ├── params_page.rs          # Parameters page: overview/validation/clear + 14 group cards + extra args
+│   ├── presets_page.rs         # Presets page: save/apply/overwrite/delete/JSON import-export, auto-apply on startup
+│   ├── mcp_panel.rs            # MCP page: mcpServers JSON visual editor and enable/disable
+│   ├── logs_page.rs            # Server logs page and shared log card component
+│   ├── command_page.rs         # Launch command preview and parameter notes
+│   ├── build_panel.rs          # Build page: env check, source fetch, CMake options, build and package actions
+│   ├── build_logs_page.rs      # Build logs page
+│   ├── settings_page.rs        # Settings page: launcher/appearance/runtime check/config migration/about & updates
 │   ├── search_index.rs         # Global cross-page fuzzy search index
-│   ├── presets_panel.rs        # Preset management panel
-│   ├── preset_share.rs         # Preset sharing (LCP2 compressed encoding / JSON export-import / share & config dialogs)
-│   ├── server_panel.rs         # Server configuration panel (config/network/features/API security & deployment)
-│   ├── rpc_panel.rs            # RPC configuration panel
-│   ├── router_panel.rs         # Router mode control panel (toggle, model list, load/unload)
-│   ├── model_panel.rs          # Model selection panel (colorful tags, details, split/merge)
-│   ├── params_panel.rs         # Parameter configuration panel (15+1 cards)
-│   ├── log_panel.rs            # Real-time log panel (Server / RPC / build logs)
-│   ├── launch_commands_panel.rs  # Launch command preview
-│   ├── build_panel.rs          # llama.cpp build panel
-│   ├── mcp_panel.rs            # MCP configuration panel
-│   ├── settings_panel.rs       # Settings panel (general/appearance/debug & systemd/about & update)
-│   ├── widgets.rs              # Figma 3.0 base widget library
-│   └── helper.rs               # Help badge component
-├── i18n.rs            # Internationalization (Chinese/English)
-├── kv_cache.rs        # KV cache / max context estimation
-├── downloader.rs      # llama.cpp downloader (multi-branch/multi-backend variants, mirror fallback)
-├── updater.rs         # App self-update (self-replacing waiter process)
+│   ├── common.rs               # Shared drawing helpers (text/progress bar/status chip/open URL)
+│   ├── widgets.rs              # Figma 3.0 base widget library (inputs/toggles/chip groups/cards/scrollbar, etc.)
+│   └── mod.rs                  # Module declarations
+├── config/mod.rs      # Module declaration
+├── engine/mod.rs      # Module declaration
+├── i18n.rs            # Internationalization (Chinese/English key map)
+├── net_proxy.rs       # ureq Agent (connect timeout + system proxy) and User-Agent
 ├── geo.rs             # Geo location detection (mirror source priority)
-├── net_proxy.rs       # ureq Agents (connection timeout + system proxy + local direct agent)
-├── shortcut.rs        # Desktop shortcut creation (.lnk / .desktop)
-└── spacing_debugger.rs  # UI spacing debugging tool
+├── shortcut.rs        # Desktop shortcuts (.lnk / .desktop) and Linux integration self-healing
+└── updater.rs         # Self-update module (old repo feed not wired; waiter process and leftover cleanup kept)
 ```
 
 **Tech Stack:**
 - 🦀 Rust 2021 (eframe/egui 0.38, glow OpenGL backend, X11 on Linux)
-- 🎨 Custom-drawn Figma 3.0 widget library + SVG-path rasterized icons (fluent-egui / iconflow removed)
-- 📦 serde/serde_json (configuration serialization)
-- 📁 rfd (file dialog, xdg-portal on Linux)
-- ⬇️ ureq 3 / zip / tar / flate2 / regex (llama.cpp download, extraction and parsing)
-- 🔄 poll-promise (async tasks)
-- 🔧 gguf-rs (GGUF model file parsing)
-- 🖼️ image (ico/png window icon), arboard (clipboard), log (logging), chrono, dirs, sys-locale
-- 🪟 Windows: windows-sys (DWM/GDI/process, etc.), shortcuts-rs, raw-window-handle, adlx-lite (AMD GPU monitoring)
+- 🎨 Custom-drawn Figma 3.0 widget library + SVG-path rasterized icons (no fluent-egui / iconflow)
+- 📦 serde / serde_json (settings & presets serialization, HuggingFace JSON parsing)
+- 📁 rfd 0.17 (file dialogs, xdg-portal on Linux)
+- ⬇️ ureq 3 (gzip) / tar / flate2 / zip 9 / sha2 (downloads, archives, SHA-256 verification)
+- 🔄 poll-promise (async tasks), chrono, dirs, sys-locale, log
+- 🖼️ image (ico/png window icon)
+- 🪟 Windows: windows-sys (DWM/GDI/Job Object/process, etc.), adlx-lite (AMD GPU monitoring), shortcuts-rs, raw-window-handle
 - 🧪 Dev dependency: tempfile; build dependency: winres (Windows icon/version resources)
 
 **Supported Platforms:**
-- ✅ Windows 10/11 (x64 / arm64)
-- ✅ Linux (X11, x64 / aarch64)
+- ✅ Windows 10/11 (x64 / arm64; official prebuilt artifacts)
+- 🟡 Linux (X11, x64 / aarch64): Linux code paths exist (GCC check, `/proc` telemetry, process-group reaping, `.desktop` integration), but the release workflow does not currently publish Linux artifacts; embedded Python packaging is Windows-only
 
 **Related Links:**
-- [llama.cpp](https://github.com/ggml-org/llama.cpp) — Core inference engine
+- [Caldera](https://github.com/yassinsolim/caldera) — Inference engine (Basalt, AMD HIP)
 - [egui](https://github.com/emilk/egui) — GUI framework
 - [eframe](https://github.com/emilk/egui/tree/master/crates/eframe) — Native application framework
