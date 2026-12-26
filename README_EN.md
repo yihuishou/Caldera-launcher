@@ -39,6 +39,27 @@ The UI is custom-drawn with eframe/egui 0.38 in a Figma 3.0 workbench style (lef
 - 🧩 **MCP page**: visual editing, enable/disable and validation of Cursor-compatible `mcpServers` JSON
 - 🧪 **Headless self-check**: `--check` locates Caldera, probes version/flags/devices, prints the launch command and validation issue count, then exits
 
+📸 **Screenshots**
+
+<div align="center">
+
+<img src="screenshot/screenshot_server_en.jpg" alt="Server page" width="900" />
+<p><i>Server page: Caldera root, runtime check, and host / port / alias / API key configuration</i></p>
+
+<img src="screenshot/screenshot_model_en.jpg" alt="Models page" width="900" />
+<p><i>Models page: .basalt model scanning, HuggingFace downloads, and current model selection</i></p>
+
+<img src="screenshot/screenshot_parm_en.jpg" alt="Parameters page" width="900" />
+<p><i>Parameters page: registry-driven visual configuration across 14 groups</i></p>
+
+<img src="screenshot/screenshot_server_log_en.jpg" alt="Server logs page" width="900" />
+<p><i>Server logs page: real-time basalt serve logs and loading progress</i></p>
+
+<img src="screenshot/screenshot_build_en.jpg" alt="Build page" width="900" />
+<p><i>Build page: environment check, source fetch, and CMake build options</i></p>
+
+</div>
+
 🚀 **Installation**
 
 ### Download a Prebuilt Release (Recommended)

@@ -39,6 +39,27 @@ Caldera Launcher 是一个用 Rust 构建的轻量级桌面启动器，用于管
 - 🧩 **MCP 管理页**：Cursor 兼容 `mcpServers` JSON 的可视化编辑、启用/禁用与校验
 - 🧪 **无界面自检**：`--check` 定位 Caldera、探测版本/flag/设备，打印启动命令与参数校验问题数后退出
 
+📸 **界面预览**
+
+<div align="center">
+
+<img src="screenshot/screenshot_server.jpg" alt="服务器页" width="900" />
+<p><i>服务器页：Caldera 根目录、运行时体检与主机 / 端口 / 别名 / API Key 配置</i></p>
+
+<img src="screenshot/screenshot_model.jpg" alt="模型页" width="900" />
+<p><i>模型页：.basalt 模型扫描、HuggingFace 下载与当前模型选择</i></p>
+
+<img src="screenshot/screenshot_parm.jpg" alt="参数页" width="900" />
+<p><i>参数页：参数注册表驱动的 14 个分组可视化配置</i></p>
+
+<img src="screenshot/screenshot_server_log.jpg" alt="服务器日志页" width="900" />
+<p><i>服务器日志页：basalt serve 实时日志与加载进度</i></p>
+
+<img src="screenshot/screenshot_build.jpg" alt="编译页" width="900" />
+<p><i>编译页：环境检测、源码拉取与 CMake 构建选项</i></p>
+
+</div>
+
 🚀 **如何安装？**
 
 ### 下载预构建版本（推荐）
