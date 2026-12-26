@@ -222,7 +222,7 @@ fn parse_svg_subpaths(d: &str) -> Vec<(Vec<SubpathPt>, bool)> {
     subpaths
 }
 
-fn fill_subpaths_rgba_box(
+fn fill_subpaths_shaded_box<F>(
     buf: &mut [u8],
     w: usize,
     h: usize,
@@ -230,8 +230,10 @@ fn fill_subpaths_rgba_box(
     oy: f32,
     scale: f32,
     d: &str,
-    color: Color32,
-) {
+    shade: F,
+) where
+    F: Fn(f32, f32) -> Color32,
+{
     let subpaths = parse_svg_subpaths(d);
     let polys: Vec<Vec<SubpathPt>> = subpaths
         .into_iter()
@@ -302,7 +304,9 @@ fn fill_subpaths_rgba_box(
                 }
             }
             if hits > 0 {
-                let [cr, cg, cb, ca] = color.to_srgba_unmultiplied();
+                let ux = (px as f32 + 0.5) / scale + ox;
+                let uy = (py as f32 + 0.5) / scale + oy;
+                let [cr, cg, cb, ca] = shade(ux, uy).to_srgba_unmultiplied();
                 let cov = hits as f32 / (SUB * SUB) as f32;
                 let sa = (ca as f32 / 255.0) * cov;
                 let idx = (py * w + px) * 4;
@@ -324,8 +328,32 @@ fn fill_subpaths_rgba_box(
     }
 }
 
+fn fill_subpaths_rgba_box(
+    buf: &mut [u8],
+    w: usize,
+    h: usize,
+    ox: f32,
+    oy: f32,
+    scale: f32,
+    d: &str,
+    color: Color32,
+) {
+    fill_subpaths_shaded_box(buf, w, h, ox, oy, scale, d, |_, _| color);
+}
+
 fn fill_subpaths_rgba(buf: &mut [u8], w: usize, h: usize, scale: f32, d: &str, color: Color32) {
     fill_subpaths_rgba_box(buf, w, h, 0.0, 0.0, scale, d, color);
+}
+
+fn fill_subpaths_shaded_rgba<F: Fn(f32, f32) -> Color32>(
+    buf: &mut [u8],
+    w: usize,
+    h: usize,
+    scale: f32,
+    d: &str,
+    shade: F,
+) {
+    fill_subpaths_shaded_box(buf, w, h, 0.0, 0.0, scale, d, shade);
 }
 
 fn stroke_polyline_rgba(
@@ -414,69 +442,175 @@ pub struct IconCache {
     wordmark_light: Option<TextureHandle>,
 }
 
-const MASCOT_LEGS_PATH: &str = "M10 47.0801V52.1754C10 52.3904 10.0324 52.6046 10.1106 52.8049C10.7219 54.3713 12.379 57 15 57H18.8151C20.7863 57 21.5686 54.4497 19.9366 53.3442L15 50M10 47.0801V42.1257C10 41.8195 10.0703 41.5174 10.2055 41.2426L11.2055 39.2106C12.1404 37.3108 15 37.9763 15 40.0937V50M10 47.0801L15 50M9 13.282V30.088C9 32.0924 11.6206 32.8507 12.691 31.156L14.691 27.9893C14.8929 27.6697 15 27.2993 15 26.9213V11.1153C15 9.29468 12.7653 8.42094 11.5304 9.75874L9.53039 11.9254C9.18937 12.2949 9 12.7792 9 13.282ZM27.8952 50H46.3321C47.5001 50 48.7173 50.9966 49.4776 51.8832C51.1857 53.8748 54.4185 56.2431 53.2484 56.9031C53.0961 56.9889 52.912 57.0001 52.7372 56.9996C49.8505 56.9919 37.6372 56.8758 30.814 56.8666C30.2903 56.8659 29.7905 56.6606 29.4166 56.2938L26.4947 53.4278C25.216 52.1736 26.104 50 27.8952 50Z";
-const MASCOT_BODY_PATH: &str = "M19.5746 18.3051C15.4011 26.3915 9.46536 37.8805 6.63396 43.3232C5.92403 44.6879 6.94695 46.3846 8.48525 46.3846H54.9853C56.4163 46.3846 57.3843 44.9255 56.8279 43.6071L46.1378 18.2729C45.5317 16.8367 43.5883 16.6152 42.6746 17.8783L33.3505 30.7682C32.4938 31.9525 30.6974 31.8477 29.9842 30.5718L23.0965 18.2496C22.3185 16.8577 20.3059 16.8881 19.5746 18.3051Z";
-const MASCOT_LEFT_EYE_OUTER: &str = "M19.4399 36.1315C19.8239 35.4605 20.7915 35.4605 21.1756 36.1315L25.6265 43.907C26.0082 44.5737 25.5268 45.4038 24.7587 45.4038H15.8568C15.0886 45.4038 14.6073 44.5737 14.9889 43.907L19.4399 36.1315Z";
-const MASCOT_LEFT_EYE_INNER: &str = "M19.3515 40.9084C19.7223 40.18 20.763 40.18 21.1338 40.9084L22.9189 44.4147C23.2576 45.08 22.7743 45.8684 22.0277 45.8684H18.4576C17.711 45.8684 17.2277 45.08 17.5664 44.4147L19.3515 40.9084Z";
-const MASCOT_RIGHT_EYE_OUTER: &str = "M42.8703 36.1315C43.2544 35.4605 44.222 35.4605 44.606 36.1315L49.057 43.907C49.4386 44.5737 48.9572 45.4038 48.1891 45.4038H39.2872C38.5191 45.4038 38.0377 44.5737 38.4194 43.907L42.8703 36.1315Z";
-const MASCOT_RIGHT_EYE_INNER: &str = "M43.0202 40.9084C43.391 40.18 44.4317 40.18 44.8025 40.9084L46.5876 44.4147C46.9263 45.08 46.443 45.8684 45.6964 45.8684H42.1263C41.3797 45.8684 40.8964 45.08 41.2351 44.4147L43.0202 40.9084Z";
+// Caldera 火山徽标（64x64 viewBox）——轮廓均由 llama-cpp-launcher.png 逐层提取：
+// 白色山体 → 5 块山坡灰切面 → 山口径向渐变 → 8 向岩浆光束 → 中心白菱形。
+// 背景渐变、山口暗部由主题 accent 派生，换主题色时徽标同步变化。
+const BADGE_MIN: f32 = 6.25; // 圆角方块在 64 单位坐标系中的范围
+const BADGE_MAX: f32 = 57.75;
+const BADGE_RADIUS: f32 = 12.75;
+const VOLCANO_BODY_PATH: &str =
+    "M28.03 21.69 L30.31 22.84 L33.56 22.84 L35.88 21.66 L40.25 23.28 L45.03 31.88 L47.91 33.50 L53.03 42.75 L10.94 42.78 L16.53 32.62 L19.16 31.44 L23.53 23.38 Z";
+const VOLCANO_CRATER_PATH: &str =
+    "M28.03 22.88 L30.06 23.91 L33.88 23.91 L35.88 22.84 L39.56 24.22 L40.53 25.94 L37.81 28.41 L34.25 29.47 L31.94 34.09 L29.62 29.41 L26.06 28.41 L23.41 25.94 L24.38 24.22 Z";
+const VOLCANO_SPARK_PATH: &str =
+    "M31.84 27.00 L34.03 27.88 L31.88 28.78 L29.97 27.88 Z";
+const VOLCANO_RIDGE_PATHS: [&str; 5] = [
+    // 右坡内切面
+    "M36.97 29.75 L40.03 36.06 L42.41 37.94 L43.50 41.72 L37.75 41.72 L36.03 38.06 L36.66 36.44 L36.44 35.66 L35.59 38.06 L37.16 41.69 L35.41 41.56 L32.41 35.56 L34.91 30.44 Z",
+    // 右坡外切面
+    "M40.97 27.00 L44.28 32.75 L47.09 34.31 L51.12 41.72 L46.88 41.72 L43.72 37.25 L40.72 35.44 L38.59 29.38 L39.56 28.28 L42.41 33.75 L45.16 34.88 L42.66 33.31 L39.91 28.00 Z",
+    // 左坡大切面
+    "M25.34 29.31 L26.72 29.69 L26.41 30.50 L23.91 35.62 L21.41 37.38 L19.09 42.69 L16.06 42.72 L20.16 36.56 L23.34 34.81 Z",
+    // 左坡内侧切面
+    "M28.66 33.81 L28.34 38.12 L26.84 39.81 L26.34 42.62 L24.25 42.72 L25.84 38.94 L27.41 37.56 Z",
+    // 左坡上方细切面
+    "M23.84 27.81 L24.22 28.06 L21.78 32.62 L18.38 34.22 L16.75 36.66 L17.94 33.91 L21.41 32.31 Z",
+];
+// 山口内 8 向岩浆光束（折线）
+const VOLCANO_RAY_PATHS: [&str; 8] = [
+    "M31.95 27.85 L31.95 24.30",
+    "M31.95 27.85 L31.95 33.85",
+    "M31.95 27.85 L29.80 25.85 L28.70 25.85 L28.70 23.60",
+    "M31.95 27.85 L34.10 25.85 L35.20 25.85 L35.20 23.60",
+    "M31.95 27.85 L29.80 29.65 L29.80 31.10 L28.10 32.30",
+    "M31.95 27.85 L34.10 29.65 L34.10 31.10 L35.80 32.30",
+    "M31.95 27.85 L29.40 27.85 L28.00 26.80 L25.20 26.80",
+    "M31.95 27.85 L34.50 27.85 L35.90 26.80 L38.70 26.80",
+];
 
-fn paint_mascot_foreground(buf: &mut [u8], sz: usize, accent: Color32) {
+/// 圆角方块底：accent 对角渐变（左上亮 → 右下暗）。
+fn paint_badge_background(buf: &mut [u8], sz: usize, accent: Color32) {
     let scale = sz as f32 / 64.0;
-    let white_56 = Color32::from_rgba_unmultiplied(255, 255, 255, 143);
-    stroke_polyline_rgba(buf, sz, sz, scale, MASCOT_LEGS_PATH, 2.0, white_56);
-    fill_subpaths_rgba(buf, sz, sz, scale, MASCOT_BODY_PATH, Color32::WHITE);
-    fill_subpaths_rgba(buf, sz, sz, scale, MASCOT_LEFT_EYE_OUTER, accent);
-    fill_subpaths_rgba(buf, sz, sz, scale, MASCOT_LEFT_EYE_INNER, Color32::WHITE);
-    fill_subpaths_rgba(buf, sz, sz, scale, MASCOT_RIGHT_EYE_OUTER, accent);
-    fill_subpaths_rgba(buf, sz, sz, scale, MASCOT_RIGHT_EYE_INNER, Color32::WHITE);
+    let lo = BADGE_MIN * scale;
+    let hi = BADGE_MAX * scale;
+    let rad = BADGE_RADIUS * scale;
+    let ar = accent.r() as f32;
+    let ag = accent.g() as f32;
+    let ab = accent.b() as f32;
+    let bright = [
+        (ar * 1.04).min(255.0),
+        (ag * 1.06).min(255.0),
+        (ab * 1.00).min(255.0),
+    ];
+    let dark = [ar * 0.70, ag * 0.74, ab * 0.72];
+    let span = 2.0 * (BADGE_MAX - BADGE_MIN);
+    for py in 0..sz {
+        for px in 0..sz {
+            let x = px as f32 + 0.5;
+            let y = py as f32 + 0.5;
+            let cx = x.clamp(lo + rad, hi - rad);
+            let cy = y.clamp(lo + rad, hi - rad);
+            let dist = ((x - cx) * (x - cx) + (y - cy) * (y - cy)).sqrt() - rad;
+            let cov = (0.5 - dist).clamp(0.0, 1.0);
+            if cov <= 0.0 {
+                continue;
+            }
+            let t = (((x + y) / scale - 2.0 * BADGE_MIN) / span).clamp(0.0, 1.0);
+            let idx = (py * sz + px) * 4;
+            buf[idx] = (bright[0] + (dark[0] - bright[0]) * t)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            buf[idx + 1] = (bright[1] + (dark[1] - bright[1]) * t)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            buf[idx + 2] = (bright[2] + (dark[2] - bright[2]) * t)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            buf[idx + 3] = (cov * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
 }
 
-/// Render complete `Frame 17.svg` app icon (`#FF2D55` rounded square + border + mascot) at `sz x sz` RGBA.
+/// 山口径向渐变：中心白热核 → 橙黄 → 橙红 → accent 暗部，上沿两侧再叠加暗红阴影。
+fn crater_gradient(x: f32, y: f32, rim: [f32; 3]) -> Color32 {
+    let dx = x - 31.95;
+    let dy = y - 27.30;
+    let d = ((dx / 1.15) * (dx / 1.15) + (dy * 1.35) * (dy * 1.35)).sqrt();
+    const STOPS: [(f32, [f32; 3]); 9] = [
+        (0.00, [255.0, 255.0, 255.0]),
+        (0.95, [255.0, 248.0, 225.0]),
+        (1.45, [255.0, 212.0, 140.0]),
+        (2.00, [254.0, 172.0, 100.0]),
+        (2.60, [254.0, 140.0, 74.0]),
+        (3.25, [253.0, 112.0, 58.0]),
+        (4.00, [252.0, 80.0, 46.0]),
+        (5.00, [250.0, 56.0, 42.0]),
+        (6.70, [230.0, 40.0, 40.0]),
+    ];
+    let lerp = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] {
+        [
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t,
+            a[2] + (b[2] - a[2]) * t,
+        ]
+    };
+    let mut col = if d <= STOPS[0].0 {
+        STOPS[0].1
+    } else if d >= 8.20 {
+        rim
+    } else if d >= 6.70 {
+        lerp(STOPS[STOPS.len() - 1].1, rim, (d - 6.70) / 1.50)
+    } else {
+        let mut out = STOPS[0].1;
+        for seg in STOPS.windows(2) {
+            if d >= seg[0].0 && d <= seg[1].0 {
+                let t = (d - seg[0].0) / (seg[1].0 - seg[0].0);
+                out = lerp(seg[0].1, seg[1].1, t);
+                break;
+            }
+        }
+        out
+    };
+    // 参考图山口上沿压暗：越靠上、越偏离中心线越接近 rim 色
+    let top = ((26.0 - y) / 2.2).clamp(0.0, 1.0)
+        * (0.45 + 0.40 * (dx.abs() / 5.0).clamp(0.0, 1.0));
+    if top > 0.0 {
+        col = lerp(col, rim, top);
+    }
+    Color32::from_rgb(
+        col[0].round().clamp(0.0, 255.0) as u8,
+        col[1].round().clamp(0.0, 255.0) as u8,
+        col[2].round().clamp(0.0, 255.0) as u8,
+    )
+}
+
+fn paint_volcano_foreground(buf: &mut [u8], sz: usize, accent: Color32) {
+    let scale = sz as f32 / 64.0;
+    let ridge = Color32::from_rgb(220, 222, 224);
+    let rim = [
+        accent.r() as f32 * 0.62,
+        accent.g() as f32 * 0.20,
+        accent.b() as f32 * 0.34,
+    ];
+    // 1) 白色山体轮廓
+    fill_subpaths_rgba(buf, sz, sz, scale, VOLCANO_BODY_PATH, Color32::WHITE);
+    // 2) 山坡灰切面
+    for path in VOLCANO_RIDGE_PATHS {
+        fill_subpaths_rgba(buf, sz, sz, scale, path, ridge);
+    }
+    // 3) 山口径向渐变
+    fill_subpaths_shaded_rgba(buf, sz, sz, scale, VOLCANO_CRATER_PATH, |x, y| {
+        crater_gradient(x, y, rim)
+    });
+    // 4) 岩浆光束
+    let ray = Color32::from_rgba_unmultiplied(255, 205, 130, 215);
+    for path in VOLCANO_RAY_PATHS {
+        stroke_polyline_rgba(buf, sz, sz, scale, path, 0.55, ray);
+    }
+    // 5) 中心白菱形
+    fill_subpaths_rgba(buf, sz, sz, scale, VOLCANO_SPARK_PATH, Color32::WHITE);
+}
+
+fn paint_badge(buf: &mut [u8], sz: usize, accent: Color32) {
+    paint_badge_background(buf, sz, accent);
+    paint_volcano_foreground(buf, sz, accent);
+}
+
+/// Render complete Caldera app icon (rounded square + volcano) at `sz x sz` RGBA.
 pub fn render_brand_icon_rgba(sz: usize) -> Vec<u8> {
     let accent = Color32::from_rgb(0xFF, 0x2D, 0x55);
     let mut buf = vec![0_u8; sz * sz * 4];
-    let n = sz as f32;
-    let half = n * 0.5;
-    let radius = 15.0 * (n / 64.0);
-    let stroke_w = (n / 64.0).max(1.0);
-    let inner_b = half - radius;
-
-    for py in 0..sz {
-        for px in 0..sz {
-            let x = (px as f32 + 0.5 - half).abs();
-            let y = (py as f32 + 0.5 - half).abs();
-            let qx = (x - inner_b).max(0.0);
-            let qy = (y - inner_b).max(0.0);
-            let dist =
-                (qx * qx + qy * qy).sqrt() + (x - inner_b).max(y - inner_b).min(0.0) - radius;
-            let cov = (0.65 - dist).clamp(0.0, 1.0);
-            if cov > 0.0 {
-                let idx = (py * sz + px) * 4;
-                // Frame 17.svg subtle white stroke (48% alpha) near outer edge
-                let border_alpha = if dist > -stroke_w && dist <= 0.5 {
-                    0.48 * cov
-                } else {
-                    0.0
-                };
-                let r = (accent.r() as f32 * (1.0 - border_alpha) + 255.0 * border_alpha)
-                    .round()
-                    .clamp(0.0, 255.0) as u8;
-                let g = (accent.g() as f32 * (1.0 - border_alpha) + 255.0 * border_alpha)
-                    .round()
-                    .clamp(0.0, 255.0) as u8;
-                let b = (accent.b() as f32 * (1.0 - border_alpha) + 255.0 * border_alpha)
-                    .round()
-                    .clamp(0.0, 255.0) as u8;
-                buf[idx] = r;
-                buf[idx + 1] = g;
-                buf[idx + 2] = b;
-                buf[idx + 3] = (cov * 255.0).round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
-
-    paint_mascot_foreground(&mut buf, sz, accent);
+    paint_badge(&mut buf, sz, accent);
     buf
 }
 
@@ -486,7 +620,7 @@ impl IconCache {
         self.mascots.entry(key).or_insert_with(|| {
             const SZ: usize = 128;
             let mut buf = vec![0_u8; SZ * SZ * 4];
-            paint_mascot_foreground(&mut buf, SZ, accent);
+            paint_badge(&mut buf, SZ, accent);
             let image = ColorImage::from_rgba_unmultiplied([SZ, SZ], &buf);
             ctx.load_texture(format!("mascot_{key}"), image, TextureOptions::LINEAR)
         })
@@ -651,14 +785,6 @@ pub fn paint_mascot_badge(
     rect: Rect,
     accent: Color32,
 ) {
-    let radius = (15.0 * (rect.width() / 64.0)).round() as u8;
-    painter.rect_filled(rect, CornerRadius::same(radius), accent);
-    painter.rect_stroke(
-        rect.shrink(0.5),
-        CornerRadius::same(radius.saturating_sub(1)),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 122)),
-        egui::StrokeKind::Inside,
-    );
     let tex = cache.mascot_texture(ctx, accent);
     painter.image(
         tex.id(),
