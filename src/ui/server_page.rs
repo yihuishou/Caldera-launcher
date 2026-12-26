@@ -30,7 +30,7 @@ pub fn render(
     // ── Caldera 运行时 ──
     let (r, _) = figma_card(
         ui,
-        &tr(zh, "Caldera 运行时", "Caldera runtime"),
+        &tr(zh, "Caldera 运行环境", "Caldera runtime environment"),
         pal,
         card_w,
         |ui| {
@@ -101,7 +101,7 @@ pub fn render(
                 if figma_auto_pill(
                     ui,
                     ui.id().with("server_refresh"),
-                    &tr(zh, "刷新体检", "Refresh check"),
+                    &tr(zh, "重新检查运行环境", "Recheck environment"),
                     false,
                     true,
                     pal,
