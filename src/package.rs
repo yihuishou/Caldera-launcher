@@ -1,7 +1,7 @@
 //! 内嵌 Python 打包 —— 参考 `package_release_ex.py` 的逻辑，改用 Rust 原生实现：
 //! 把已编译好的 Caldera 树（`bin/` 可执行文件 + 源码树运行文件 + HIP / VC 运行时）
 //! 与便携 Python 3.12（官方 embeddable + requirements.txt 对应 wheels）打进
-//! `basalt-<tag>-windows-x64-hip.zip`，输出目录固定为源码树下的 `dist/`。
+//! `caldera-<tag>-windows-x64-hip.zip`，输出目录固定为源码树下的 `dist/`。
 //!
 //! 触发条件：`bin/` 目录内容已完成（`basalt(.exe)` / `basalt-bench(.exe)` /
 //! `basalt-vision(.exe)` 均存在，对应 `package_release.py::members` 的要求）。
@@ -39,8 +39,8 @@ pub const REQUIRED_BINARIES: &[&str] = &["basalt.exe", "basalt-bench.exe", "basa
 #[cfg(not(target_os = "windows"))]
 pub const REQUIRED_BINARIES: &[&str] = &["basalt", "basalt-bench", "basalt-vision"];
 
-/// 归档顶层目录名（`basalt-<tag>-windows-x64-hip`；归档文件名再加 `.zip`）
-const ARCHIVE_PREFIX: &str = "basalt";
+/// 归档顶层目录名（`caldera-<tag>-windows-x64-hip`；归档文件名再加 `.zip`）
+const ARCHIVE_PREFIX: &str = "caldera";
 
 const ROCM_RUNTIME_DLLS: &[&str] = &[
     "amd_comgr.dll", // must sit next to amdhip64_*.dll: HIP looks for it in its own directory

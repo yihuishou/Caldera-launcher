@@ -375,18 +375,20 @@ fn render_package_status(
                     .size(12.5)
                     .color(pal.ok_green),
             );
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(10.0, 6.0);
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(path.display().to_string())
-                            .size(12.0)
-                            .color(pal.text_muted),
-                    )
-                    .selectable(true),
-                );
-                if !status.out_dir.as_os_str().is_empty()
-                    && widgets::figma_auto_pill(
+            ui.add(
+                egui::Label::new(
+                    RichText::new(path.display().to_string())
+                        .size(12.0)
+                        .color(pal.text_muted),
+                )
+                .wrap()
+                .selectable(true),
+            );
+            if !status.out_dir.as_os_str().is_empty() {
+                ui.add_space(6.0);
+                // 打开 dist 目录按钮单独占一行
+                ui.horizontal(|ui| {
+                    if widgets::figma_auto_pill(
                         ui,
                         ui.id().with("build_package_open_dist"),
                         i18n::t(i18n::Key::BuildPackageOpenDist, lang),
@@ -395,10 +397,11 @@ fn render_package_status(
                         pal,
                     )
                     .clicked()
-                {
-                    crate::ui::common::open_path(&status.out_dir);
-                }
-            });
+                    {
+                        crate::ui::common::open_path(&status.out_dir);
+                    }
+                });
+            }
         }
         PackageState::Failed(msg) => {
             ui.label(
