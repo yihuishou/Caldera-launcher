@@ -7,6 +7,7 @@ use crate::ui::common::tr;
 use crate::ui::widgets::{figma_auto_pill, figma_card, figma_drag_value, figma_toggle_row};
 use crate::ui::workbench::ShellState;
 use egui::{FontId, Frame, Id, Rect, RichText, ScrollArea, Stroke, TextEdit, Ui};
+use std::path::Path;
 
 /// 通用日志卡片（工具栏 + 按窗口高度自适应铺满的日志框）。
 #[allow(clippy::too_many_arguments)]
@@ -20,6 +21,7 @@ pub(crate) fn render_log_card(
     progress: f32,
     scroll_salt: &'static str,
     card_w: f32,
+    log_file: Option<&Path>,
 ) -> (Vec<f32>, bool) {
     let mut tops = Vec::new();
     let mut clear_clicked = false;
@@ -107,15 +109,54 @@ pub(crate) fn render_log_card(
                 settings.max_log_lines = max_lines;
             }
 
-            ui.label(
-                RichText::new(tr(
-                    zh,
-                    "日志仅在当前会话中保留",
-                    "Logs are only kept for the current session",
-                ))
-                .size(12.0)
-                .color(pal.text_muted),
-            );
+            if let Some(path) = log_file {
+                if figma_auto_pill(
+                    ui,
+                    ui.id().with((scroll_salt, "open_log_file")),
+                    &tr(zh, "打开日志文件", "Open Log File"),
+                    false,
+                    path.is_file(),
+                    pal,
+                )
+                .clicked()
+                {
+                    crate::ui::common::open_path(path);
+                }
+                if let Some(dir) = path.parent() {
+                    if figma_auto_pill(
+                        ui,
+                        ui.id().with((scroll_salt, "open_log_dir")),
+                        &tr(zh, "打开日志目录", "Open Log Folder"),
+                        false,
+                        dir.is_dir(),
+                        pal,
+                    )
+                    .clicked()
+                    {
+                        crate::ui::common::open_path(dir);
+                    }
+                }
+                ui.label(
+                    RichText::new(tr(
+                        zh,
+                        "完整日志已同步写入文件",
+                        "Full logs are also saved to file",
+                    ))
+                    .size(12.0)
+                    .color(pal.text_muted),
+                )
+                .on_hover_text(path.display().to_string());
+            } else {
+                ui.label(
+                    RichText::new(tr(
+                        zh,
+                        "日志仅在当前会话中保留",
+                        "Logs are only kept for the current session",
+                    ))
+                    .size(12.0)
+                    .color(pal.text_muted),
+                );
+            }
 
             if progress > 0.0 {
                 let frac = progress.clamp(0.0, 1.0);
@@ -330,6 +371,7 @@ pub fn render(
         progress,
         "server_log_scroll_area",
         card_w,
+        None,
     );
     if cleared {
         manager.clear_logs();

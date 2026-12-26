@@ -97,6 +97,13 @@ impl CalderaApp {
         let build_log = BuildLog::default();
         let clone_handle = CloneHandle::new(build_log.clone());
         let build_handle = BuildHandle::new(build_log);
+        // 启动时回显上次编译日志文件（完整日志仍在文件内，可点「打开日志文件」查看）
+        let last_log = settings.build_last_log_path.trim().to_string();
+        if !last_log.is_empty() {
+            build_handle
+                .log()
+                .load_file(std::path::Path::new(&last_log));
+        }
 
         let initial_page = NavPage::from_key(&settings.default_start_view).unwrap_or(NavPage::Launch);
         let active_preset_name = settings
@@ -161,6 +168,16 @@ impl CalderaApp {
     fn save_settings(&mut self) {
         if let Err(e) = self.settings_manager.save(&self.settings) {
             log::error!("保存配置失败: {}", e);
+        }
+    }
+
+    /// 编译开始后记录本次日志文件路径到设置
+    fn sync_build_log_path(&mut self) {
+        if let Some(path) = self.build_handle.snapshot().log_path {
+            let path = path.display().to_string();
+            if self.settings.build_last_log_path != path {
+                self.settings.build_last_log_path = path;
+            }
         }
     }
 
@@ -232,6 +249,8 @@ impl eframe::App for CalderaApp {
 
         // 环境检测结果同步（结果落盘 / 编译开关随工具包可用性校正）
         self.sync_env_check();
+        // 编译日志文件路径同步（供「打开日志文件/目录」与下次启动回显）
+        self.sync_build_log_path();
 
         // 首帧自动启动（由 auto_start_preset_name 触发）
         if self.auto_start_pending {

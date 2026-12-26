@@ -20,7 +20,7 @@
 //! 后续 CMake 配置/构建阶段复用同一缓冲。
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,34 +69,126 @@ pub struct CloneStatus {
     pub op: Option<SourceOp>,
 }
 
+/// 日志等级前缀（UI 与落盘文件共用）
+fn log_prefix(level: LogLevel) -> &'static str {
+    match level {
+        LogLevel::Info => "",
+        LogLevel::Warn => "[WARN] ",
+        LogLevel::Error => "[ERR] ",
+    }
+}
+
 /// 构建日志缓冲（克隆/更新与 CMake 配置/构建共用一份）
 ///
-/// 内部为 VecDeque 环形缓冲，容量 [`MAX_LOG_LINES`]，超限丢弃最旧行（同 server/rpc）；
+/// 内存为 VecDeque 环形缓冲，容量 [`MAX_LOG_LINES`]，超限丢弃最旧行（同 server/rpc）；
 /// 克隆句柄与编译句柄各持一个克隆，指向同一缓冲，因此「编译日志」面板能看到两条链路的输出。
+/// 编译开始后额外同步写入 `logs/build-*.log` 完整文件（不受内存行数上限限制）。
 #[derive(Clone, Default)]
 pub struct BuildLog {
-    lines: Arc<Mutex<VecDeque<LogEntry>>>,
+    inner: Arc<Mutex<BuildLogInner>>,
+}
+
+#[derive(Default)]
+struct BuildLogInner {
+    lines: VecDeque<LogEntry>,
+    /// 当前正在写入的日志文件句柄（仅编译阶段激活）
+    file: Option<std::fs::File>,
+    /// 当前 / 最近一次日志文件路径
+    path: Option<PathBuf>,
 }
 
 impl BuildLog {
-    /// 追加一行日志；超出容量时丢弃最旧行
+    /// 追加一行日志；超出容量时丢弃最旧行，并同步写入当前日志文件
     pub fn push(&self, level: LogLevel, text: impl Into<String>) {
         let text = text.into();
-        let mut lines = self.lines.lock().unwrap();
-        if lines.len() >= MAX_LOG_LINES {
-            lines.pop_front();
+        let mut inner = self.inner.lock().unwrap();
+        if inner.lines.len() >= MAX_LOG_LINES {
+            inner.lines.pop_front();
         }
-        lines.push_back(LogEntry { text, level });
+        inner.lines.push_back(LogEntry {
+            text: text.clone(),
+            level,
+        });
+        if let Some(file) = inner.file.as_mut() {
+            let _ = writeln!(file, "{}{}", log_prefix(level), text);
+        }
     }
 
     /// 拍摄当前日志快照（UI 每帧轮询）
     pub fn snapshot(&self) -> Vec<LogEntry> {
-        self.lines.lock().unwrap().iter().cloned().collect()
+        self.inner
+            .lock()
+            .unwrap()
+            .lines
+            .iter()
+            .cloned()
+            .collect()
     }
 
-    /// 清空日志
+    /// 清空内存日志（不删除已写入的日志文件）
     pub fn clear(&self) {
-        self.lines.lock().unwrap().clear();
+        self.inner.lock().unwrap().lines.clear();
+    }
+
+    /// 开始写入日志文件：创建/截断文件，并把当前内存缓冲先写入（避免丢失已有内容），
+    /// 之后每条 `push` 同步追加到文件。
+    pub fn start_file(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {}", parent.display(), e))?;
+        }
+        let mut file = std::fs::File::create(path)
+            .map_err(|e| format!("cannot create {}: {}", path.display(), e))?;
+        let mut inner = self.inner.lock().unwrap();
+        for entry in &inner.lines {
+            let _ = writeln!(file, "{}{}", log_prefix(entry.level), entry.text);
+        }
+        inner.file = Some(file);
+        inner.path = Some(path.to_path_buf());
+        Ok(())
+    }
+
+    /// 结束写入并关闭文件句柄（保留路径供「打开日志文件」使用）
+    pub fn finish_file(&self) {
+        self.inner.lock().unwrap().file = None;
+    }
+
+    /// 当前 / 最近一次日志文件路径
+    pub fn file_path(&self) -> Option<PathBuf> {
+        self.inner.lock().unwrap().path.clone()
+    }
+
+    /// 把历史日志文件载入内存缓冲（仅保留最后 [`MAX_LOG_LINES`] 行）供启动后查看
+    pub fn load_file(&self, path: &Path) -> bool {
+        let Ok(bytes) = std::fs::read(path) else {
+            return false;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let mut lines: VecDeque<LogEntry> = VecDeque::new();
+        for raw in text.lines() {
+            if raw.is_empty() {
+                continue;
+            }
+            let (level, body) = if let Some(rest) = raw.strip_prefix("[ERR] ") {
+                (LogLevel::Error, rest)
+            } else if let Some(rest) = raw.strip_prefix("[WARN] ") {
+                (LogLevel::Warn, rest)
+            } else {
+                (LogLevel::Info, raw)
+            };
+            if lines.len() >= MAX_LOG_LINES {
+                lines.pop_front();
+            }
+            lines.push_back(LogEntry {
+                text: body.to_string(),
+                level,
+            });
+        }
+        let mut inner = self.inner.lock().unwrap();
+        inner.lines = lines;
+        inner.file = None;
+        inner.path = Some(path.to_path_buf());
+        true
     }
 }
 
@@ -787,6 +879,8 @@ pub struct BuildStatus {
     pub state: BuildState,
     /// 进行中的阶段；非进行中为 None
     pub phase: Option<BuildPhase>,
+    /// 本次编译日志文件路径（`logs/build-*.log`；创建失败时为 None）
+    pub log_path: Option<PathBuf>,
 }
 
 /// 后台编译控制句柄（Handle 模式，对齐 [`CloneHandle`]）
@@ -822,10 +916,36 @@ impl BuildHandle {
             return;
         }
         self.cancel.store(false, Ordering::SeqCst);
+
+        // 每次编译开启新的日志会话：清空内存缓冲并新建 logs/build-*.log
+        self.log.clear();
+        let log_path = match build_log_file_path() {
+            Some(path) => match self.log.start_file(&path) {
+                Ok(()) => Some(path),
+                Err(err) => {
+                    self.log
+                        .push(LogLevel::Warn, format!("cannot create build log file: {err}"));
+                    None
+                }
+            },
+            None => {
+                self.log
+                    .push(LogLevel::Warn, "cannot resolve build log directory");
+                None
+            }
+        };
+        self.log.push(
+            LogLevel::Info,
+            format!(
+                "===== build started {} =====",
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+            ),
+        );
         {
             let mut st = self.status.lock().unwrap();
             st.state = BuildState::Running;
             st.phase = Some(BuildPhase::Configure);
+            st.log_path = log_path;
         }
 
         let cancel = Arc::clone(&self.cancel);
@@ -835,6 +955,7 @@ impl BuildHandle {
         let settings = settings.clone();
         let handle = thread::spawn(move || {
             let state = run_build(&cancel, &child, &status, &log, &settings);
+            log.finish_file();
             let mut st = status.lock().unwrap();
             // 被取消则回到 Idle，而非展示半份结果
             st.state = if cancel.load(Ordering::SeqCst) {
@@ -879,6 +1000,94 @@ impl Drop for BuildHandle {
     }
 }
 
+/// 编译日志文件路径：`<程序目录>/logs/build-YYYYMMDD-HHMMSS.log`
+fn build_log_file_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.join("logs");
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    Some(dir.join(format!("build-{stamp}.log")))
+}
+
+/// 把 UTF-16LE 解码为字符串（`cmd /u` 输出）
+#[cfg(windows)]
+fn decode_utf16le(bytes: &[u8]) -> String {
+    let mut units = Vec::with_capacity(bytes.len() / 2);
+    for chunk in bytes.chunks_exact(2) {
+        units.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+    }
+    let text = String::from_utf16_lossy(&units);
+    text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
+}
+
+/// 解析 `set` 输出的 `KEY=VALUE` 行（跳过 `=C:` 等伪变量与空键）
+#[cfg(windows)]
+fn parse_env_lines(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            if key.is_empty() || key.starts_with('=') {
+                return None;
+            }
+            Some((key.to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+/// 加载 Visual Studio 开发者环境（INCLUDE / LIB / PATH / Windows SDK 等），供 cmake 子进程注入。
+///
+/// - 当前进程已有 `INCLUDE` + `LIB`：直接沿用（无需修改子进程环境）；
+/// - 否则定位本机最新 VS（`vswhere` + `VC.Tools.x86.x64`），执行 `vcvars64.bat` 并捕获 `set` 输出。
+#[cfg(windows)]
+fn load_vs_dev_env() -> Result<Vec<(String, String)>, String> {
+    let non_empty = |name: &str| {
+        std::env::var(name)
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false)
+    };
+    if non_empty("INCLUDE") && non_empty("LIB") {
+        return Ok(Vec::new());
+    }
+
+    let vs = crate::env_check::locate_vs_install().ok_or_else(|| {
+        "Visual Studio (MSVC x64 toolchain) not found: install VS with C++ tools or launch from a Developer Command Prompt".to_string()
+    })?;
+    if !vs.vcvars64.is_file() {
+        return Err(format!(
+            "vcvars64.bat not found: {}",
+            vs.vcvars64.display()
+        ));
+    }
+
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = format!("\"\"{}\" >nul && set\"", vs.vcvars64.display());
+    let output = Command::new("cmd")
+        .args(["/u", "/s", "/c"])
+        .raw_arg(script)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("cannot run vcvars64.bat: {e}"))?;
+    if !output.status.success() {
+        let detail = decode_utf16le(&output.stderr);
+        let detail = detail.trim();
+        let detail = if detail.is_empty() {
+            String::new()
+        } else {
+            format!(": {detail}")
+        };
+        return Err(format!("vcvars64.bat failed ({}){detail}", output.status));
+    }
+    let text = decode_utf16le(&output.stdout);
+    let env = parse_env_lines(&text);
+    if env.is_empty() {
+        return Err("vcvars64.bat produced no environment variables".to_string());
+    }
+    Ok(env)
+}
+
 /// 依次执行「配置」「编译」两条命令；任一失败即中止
 fn run_build(
     cancel: &AtomicBool,
@@ -887,12 +1096,37 @@ fn run_build(
     log: &BuildLog,
     settings: &AppSettings,
 ) -> BuildState {
+    // Windows：编译前加载 VS 开发者环境（vcvars64），确保 rc.exe / crt/h 头与 lib 可用
+    #[cfg(windows)]
+    let vs_env = match load_vs_dev_env() {
+        Ok(env) => {
+            if !env.is_empty() {
+                log.push(
+                    LogLevel::Info,
+                    "loaded Visual Studio developer environment (vcvars64.bat)",
+                );
+            }
+            env
+        }
+        Err(msg) => {
+            log.push(LogLevel::Error, msg.clone());
+            return BuildState::Failed(msg);
+        }
+    };
+    #[cfg(not(windows))]
+    let vs_env: Vec<(String, String)> = Vec::new();
+
     let phases = [BuildPhase::Configure, BuildPhase::Compile];
     for (args, phase) in cmake_commands(settings).iter().zip(phases) {
         if let Ok(mut st) = status.lock() {
             st.phase = Some(phase);
         }
-        if let Err(msg) = run_step(cancel, child_slot, log, args) {
+        let stage = match phase {
+            BuildPhase::Configure => "configure",
+            BuildPhase::Compile => "build",
+        };
+        log.push(LogLevel::Info, format!("===== {stage} ====="));
+        if let Err(msg) = run_step(cancel, child_slot, log, args, &vs_env) {
             if cancel.load(Ordering::SeqCst) {
                 return BuildState::Idle;
             }
@@ -912,6 +1146,7 @@ fn run_step(
     child_slot: &Mutex<Option<Child>>,
     log: &BuildLog,
     args: &[String],
+    env: &[(String, String)],
 ) -> Result<(), String> {
     let Some((program, program_args)) = args.split_first() else {
         return Err("empty build command".to_string());
@@ -920,6 +1155,9 @@ fn run_step(
 
     let mut cmd = Command::new(program);
     cmd.args(program_args);
+    if !env.is_empty() {
+        cmd.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    }
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
@@ -984,6 +1222,91 @@ fn stream_lines(pipe: impl Read, log: &BuildLog) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_log_writes_and_reloads_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "caldera_build_log_file_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("logs").join("build-test.log");
+
+        let log = BuildLog::default();
+        log.push(LogLevel::Info, "before file activation");
+        log.clear();
+        log.push(LogLevel::Info, "=== start ===");
+        log.start_file(&path).expect("创建日志文件应成功");
+        log.push(LogLevel::Warn, "warn line");
+        log.push(LogLevel::Error, "err line");
+        log.finish_file();
+
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(content, "=== start ===\n[WARN] warn line\n[ERR] err line\n");
+        assert_eq!(log.file_path().as_deref(), Some(path.as_path()));
+
+        let reloaded = BuildLog::default();
+        assert!(reloaded.load_file(&path));
+        let snap = reloaded.snapshot();
+        assert_eq!(snap.len(), 3);
+        assert_eq!(snap[0].text, "=== start ===");
+        assert_eq!(snap[1].level, LogLevel::Warn);
+        assert_eq!(snap[2].text, "err line");
+        assert_eq!(reloaded.file_path().as_deref(), Some(path.as_path()));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn parse_env_lines_skips_pseudo_vars() {
+        let text = "INCLUDE=C:\\a;D:\\b\r\nLIB=C:\\lib\r\n=ExitCode=0\r\nEMPTY=\r\n";
+        let env = parse_env_lines(text);
+        assert_eq!(
+            env,
+            vec![
+                ("INCLUDE".to_string(), "C:\\a;D:\\b".to_string()),
+                ("LIB".to_string(), "C:\\lib".to_string()),
+                ("EMPTY".to_string(), String::new()),
+            ]
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn decode_utf16le_handles_bom_and_text() {
+        let mut bytes = Vec::new();
+        for unit in "\u{feff}A=1\r\n".encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(decode_utf16le(&bytes), "A=1\r\n");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn load_vs_dev_env_yields_include_and_lib_or_inherits() {
+        if crate::env_check::locate_vs_install().is_none() {
+            return;
+        }
+        let env = load_vs_dev_env().expect("vcvars64.bat 应能加载开发者环境");
+        let has = |key: &str| {
+            env.iter()
+                .any(|(k, v)| k.eq_ignore_ascii_case(key) && !v.trim().is_empty())
+        };
+        if env.is_empty() {
+            // 当前进程已带 INCLUDE/LIB，直接沿用继承环境
+            let non_empty = |name: &str| {
+                std::env::var(name)
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false)
+            };
+            assert!(non_empty("INCLUDE") && non_empty("LIB"));
+        } else {
+            assert!(has("INCLUDE"), "vcvars 环境缺少 INCLUDE");
+            assert!(has("LIB"), "vcvars 环境缺少 LIB");
+            assert!(has("PATH"), "vcvars 环境缺少 PATH");
+        }
+    }
 
     #[test]
     fn build_log_keeps_order_and_caps_at_max_lines() {

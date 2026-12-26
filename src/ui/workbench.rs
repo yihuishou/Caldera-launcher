@@ -576,6 +576,20 @@ fn draw_active_page_content(
     action: &mut WorkbenchAction,
 ) -> Vec<f32> {
     let zh = matches!(*wc.lang, Language::Zh);
+    // 编译失败时自动跳到「编译日志」页（同一次失败只触发一次）
+    let build_failed = matches!(
+        wc.build_handle.snapshot().state,
+        crate::build::BuildState::Failed(_)
+    );
+    let fail_flag = Id::new("build_failed_auto_open_logs");
+    let was_failed = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(fail_flag).unwrap_or(false));
+    if build_failed && !was_failed {
+        wc.shell.set_page(NavPage::BuildLogs);
+    }
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(fail_flag, build_failed));
     let page = wc.shell.page;
     match page {
         NavPage::Launch => launch_page::render(

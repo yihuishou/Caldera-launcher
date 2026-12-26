@@ -4,8 +4,8 @@
 //! 目标：在「编译」页开始编译前，核对 Caldera（basalt）源码构建所需的工具链与
 //! 系统环境：
 //! - 通用必需：CPU x86-64 / AVX2、CMake（≥ 3.24）、Ninja、Clang / Clang++；
-//! - Windows 必需：Visual Studio 2022 MSVC C++ 工具链、Windows SDK（`rc.exe`）、
-//!   VS 开发者环境（`INCLUDE` / `LIB`，避免缺 `crtdbg.h` / `kernel32.lib`）；
+//! - Windows 必需：Visual Studio MSVC C++ 工具链、Windows SDK（`rc.exe`）、
+//!   VS 开发者环境（`vcvars64.bat` 可自动加载，或当前进程已有 `INCLUDE` / `LIB`）；
 //! - Linux 必需：GCC / G++（≥ 13）；
 //! - 可选：ROCm / HIP SDK（`hipcc`）、Git、Python（≥ 3.12）。
 //!
@@ -54,6 +54,17 @@ impl Probe {
     }
 }
 
+/// 本机最新的 Visual Studio 安装信息（要求 MSVC x64 工具链组件）
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VsInstall {
+    /// 安装根目录（vswhere `installationPath`）
+    pub install_path: PathBuf,
+    /// 展示用版本串（`displayName (installationVersion)`）
+    pub version: String,
+    /// `VC\Auxiliary\Build\vcvars64.bat`，编译前用它加载 INCLUDE/LIB/PATH
+    pub vcvars64: PathBuf,
+}
+
 /// 单个检测项结果（供 UI 逐行渲染）
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckResult {
@@ -87,7 +98,7 @@ pub const ID_MSVC: &str = "msvc";
 /// Windows SDK（rc.exe）检测项的稳定 id
 pub const ID_WINDOWS_SDK: &str = "winsdk";
 
-/// Windows VS 开发者环境（INCLUDE/LIB）检测项的稳定 id
+/// Windows VS 开发者环境（vcvars64 / INCLUDE+LIB）检测项的稳定 id
 pub const ID_VS_ENV: &str = "vs-env";
 
 /// Linux GCC / G++ 检测项的稳定 id
@@ -462,12 +473,10 @@ fn probe_clang() -> Probe {
     }
 }
 
-/// Windows：Visual Studio 2022 MSVC C++ 工具链（用官方 vswhere.exe 定位）
+/// Windows：定位本机最新的 Visual Studio 安装（MSVC x64 工具链，官方 vswhere.exe）
 #[cfg(windows)]
-fn probe_msvc() -> Probe {
-    let Some(vswhere) = vswhere_path() else {
-        return Probe::Missing;
-    };
+pub fn locate_vs_install() -> Option<VsInstall> {
+    let vswhere = vswhere_path()?;
 
     let json = command_output_text(
         &vswhere,
@@ -495,33 +504,62 @@ fn probe_msvc() -> Probe {
                     (true, false) => version,
                     (true, true) => String::new(),
                 };
-                return Probe::Found {
+                let install_path = PathBuf::from(install);
+                let vcvars64 = install_path
+                    .join("VC")
+                    .join("Auxiliary")
+                    .join("Build")
+                    .join("vcvars64.bat");
+                return Some(VsInstall {
+                    install_path,
                     version,
-                    path: PathBuf::from(install),
-                };
+                    vcvars64,
+                });
             }
         }
     }
 
     // 兼容不支持 -format json 的旧版 vswhere：退回纯路径查询
-    let install = command_output_text(&vswhere, &[
-        "-latest",
-        "-products",
-        "*",
-        "-requires",
-        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-        "-property",
-        "installationPath",
-    ])
+    let install = command_output_text(
+        &vswhere,
+        &[
+            "-latest",
+            "-products",
+            "*",
+            "-requires",
+            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "-property",
+            "installationPath",
+        ],
+    )
     .and_then(|text| first_nonempty_line(&text))
     .unwrap_or_default();
     if install.is_empty() {
-        Probe::Missing
+        None
     } else {
-        Probe::Found {
+        let install_path = PathBuf::from(install);
+        let vcvars64 = install_path
+            .join("VC")
+            .join("Auxiliary")
+            .join("Build")
+            .join("vcvars64.bat");
+        Some(VsInstall {
+            install_path,
             version: String::new(),
-            path: PathBuf::from(install),
-        }
+            vcvars64,
+        })
+    }
+}
+
+/// Windows：MSVC C++ 工具链（用官方 vswhere.exe 定位，取最新安装的 VS）
+#[cfg(windows)]
+fn probe_msvc() -> Probe {
+    match locate_vs_install() {
+        Some(vs) => Probe::Found {
+            version: vs.version,
+            path: vs.install_path,
+        },
+        None => Probe::Missing,
     }
 }
 
@@ -628,7 +666,11 @@ fn sdk_version_for(rc_path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Windows：VS 开发者环境（`INCLUDE` / `LIB` 已设置，避免缺 `crtdbg.h` / `kernel32.lib`）
+/// Windows：VS 开发者环境
+///
+/// 二选一即可：
+/// 1. 当前进程已带 `INCLUDE` / `LIB`（启动器从 VS 开发者命令行启动）；
+/// 2. 本机已安装 VS 且存在 `VC\Auxiliary\Build\vcvars64.bat`（编译前启动器会自动加载）。
 #[cfg(windows)]
 fn probe_vs_env() -> Probe {
     let non_empty = |name: &str| {
@@ -637,13 +679,20 @@ fn probe_vs_env() -> Probe {
             .unwrap_or(false)
     };
     if non_empty("INCLUDE") && non_empty("LIB") {
-        Probe::Found {
+        return Probe::Found {
             version: std::env::var("VCToolsVersion").unwrap_or_default(),
             path: PathBuf::new(),
-        }
-    } else {
-        Probe::Missing
+        };
     }
+    if let Some(vs) = locate_vs_install() {
+        if vs.vcvars64.is_file() {
+            return Probe::Found {
+                version: vs.version,
+                path: vs.vcvars64,
+            };
+        }
+    }
+    Probe::Missing
 }
 
 /// Linux：GCC / G++（≥ 13）

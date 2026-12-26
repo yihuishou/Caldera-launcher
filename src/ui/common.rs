@@ -2,6 +2,7 @@
 
 use crate::theme::Palette;
 use egui::{Color32, CornerRadius, RichText, Stroke, Ui};
+use std::path::Path;
 
 pub fn tr(zh: bool, zh_s: &str, en_s: &str) -> String {
     if zh {
@@ -106,6 +107,26 @@ pub fn open_url(url: &str) {
     #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     {
         let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+}
+
+/// 用系统默认程序打开文件或目录（无控制台弹窗）。
+pub fn open_path(path: &Path) {
+    let target = path.to_string_lossy().to_string();
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", "", target.as_str()]);
+        crate::caldera::runtime::configure_command(&mut cmd);
+        let _ = cmd.spawn();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&target).spawn();
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
+    {
+        let _ = std::process::Command::new("open").arg(&target).spawn();
     }
 }
 

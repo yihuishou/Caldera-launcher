@@ -18,6 +18,13 @@ pub fn render(
     let log = build_handle.log();
     let lines = log.snapshot();
     let title = tr(zh, "编译日志", "Build Logs");
+    // 优先使用设置中记录的最近一次编译日志文件（启动后可恢复查看）
+    let configured = settings.build_last_log_path.trim();
+    let log_path = if configured.is_empty() {
+        log.file_path()
+    } else {
+        Some(std::path::PathBuf::from(configured))
+    };
     let (tops, cleared) = logs_page::render_log_card(
         ui,
         pal,
@@ -28,6 +35,7 @@ pub fn render(
         0.0,
         "build_log_scroll_area",
         card_w,
+        log_path.as_deref(),
     );
     if cleared {
         log.clear();
