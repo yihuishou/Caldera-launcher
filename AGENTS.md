@@ -6,7 +6,7 @@
 
 ## OVERVIEW
 
-llama.cpp 桌面启动器。Rust + eframe/egui 0.35 + fluent-egui（WinUI 3）GUI，管理 llama-server（含 KVMem fork）与 ggml-rpc-server 进程、预设系统、llama.cpp 下载与应用自更新、Windows 开机自启与桌面快捷方式。单 binary，无 Cargo workspace。
+llama.cpp 桌面启动器。Rust + eframe/egui 0.35 + fluent-egui（WinUI 3）GUI，管理 llama-server 与 ggml-rpc-server 进程、预设系统、llama.cpp 下载与应用自更新、Windows 开机自启与桌面快捷方式。单 binary，无 Cargo workspace。
 
 ## STRUCTURE
 
@@ -15,13 +15,13 @@ root/
 ├── Cargo.toml              # 单 binary v0.2.2 → llama_cpp_launcher(.exe)
 ├── build.rs                # winres 图标/版本信息（Windows，主动定位 rc.exe，失败仅告警）+ 图标复制（Linux）
 ├── assets/                 # llama.ico（窗口/exe 图标）、NotoSansSC-Regular.ttf（内嵌 CJK 回退）
-├── doc/                    # server / rpc / kvmem 参数参考 txt（v0.6.0）
+├── doc/                    # server / rpc 参数参考 txt（v0.6.0）
 ├── .github/workflows/release.yml  # tag v* → win x64/arm64 + linux x64/aarch64 → GitHub Release
 ├── src/main.rs             # 入口: logger / --updater-switch / --minimized / native_options / 字体
 ├── src/app.rs              # LlamaLauncherApp: 路由/菜单/DWM-Mica/开机自启
 ├── src/build.rs            # 后台 git clone Caldera 源码（https://github.com/yassinsolim/caldera）→ 程序同级 caldera-source-code/；CMake 参数与命令拼接（cmake-options.md：固定 HIP 后端 / MODELS / HIP_ARCHES 与 HIP 通用开关）
 ├── src/env_check.rs        # 编译环境检测（build-environment.md：CPU AVX2/CMake≥3.24/Ninja/Clang；Win MSVC/SDK/VS env；Linux GCC；ROCm/Git/Python 可选；不探测 CUDA）
-├── src/config/             # AppSettings/Preset/GpuLayersMode/LlamaCppType + 读写
+├── src/config/             # AppSettings/Preset/GpuLayersMode + 读写
 ├── src/engine/             # server/rpc-server 进程管理 + 日志聚合
 ├── src/ui/                 # 13 个 egui 面板 + widgets/helper
 ├── src/i18n.rs             # i18n::t(Key, lang)，zh/en key→文案映射
@@ -61,9 +61,8 @@ root/
 | LlamaLauncherApp | struct+impl | app.rs:30 | 1 | App 根：settings/server/rpc/downloader/updater/tab/lang/字体三阶段 |
 | enable/disable_auto_start | fn | app.rs:942/983 | 1 | Windows 注册表开机自启（HKCU Run） |
 | AppSettings | struct | config/settings.rs:2113 | 全局 | 全部配置字段；*_actual() 处理 k→值 |
-| Preset | struct | config/settings.rs | - | from_settings/apply_to；含 kvmem 全字段 |
+| Preset | struct | config/settings.rs | - | from_settings/apply_to |
 | GpuLayersMode | enum | config/settings.rs | - | Auto/All/Manual + 双格式 Visitor |
-| LlamaCppType | enum | config/settings.rs | - | Standard/Kvmem，from_server_path() 按 exe 名推断 |
 | SettingsManager | struct | config/settings.rs:3266 | 7 | load/save + auto_detect_server_path/rpc |
 | ServerManager | struct+impl | engine/server.rs:50 | 11 | llama-server 生命周期、日志、is_listening、progress |
 | RpcManager | struct+impl | engine/rpc.rs:38 | 5 | rpc-server 生命周期（与 server 同模式） |
@@ -142,5 +141,4 @@ Release: git tag v0.x.y → release.yml 四架构（win x64/arm64、linux x64/aa
 
 - start-iq3.ps1（根目录未跟踪）是本地调试脚本，非项目一部分。
 - llama.cpp 的 --mlock/--no-mmap 已被 --load-mode 取代，build_launch_command 不再拼接（engine/server.rs:658）。
-- KVMem fork（llama-kvmem-server）：LlamaCppType::Kvmem 才拼 19 个 --kvmem* 参数（engine/server.rs kvmem_args）。
 - CJK 字体仅内嵌 assets/NotoSansSC-Regular.ttf（include_bytes!），不依赖系统字体。
