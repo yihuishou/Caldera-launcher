@@ -35,7 +35,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Graphics_Dwm", "Win32_Fou
 adlx-lite = "1.0.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 
 [dev-dependencies]
 tempfile = "3"
