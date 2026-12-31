@@ -27,7 +27,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 
 [target.'cfg(windows)'.dependencies]
 shortcuts-rs = "1.1.1"
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_JobObjects"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_JobObjects"] }
 # AMD GPU 监控（运行时加载驱动自带的 amdadlx64.dll，无 AMD 显卡/驱动时初始化失败即降级）
 adlx-lite = "1.0.0"
 
