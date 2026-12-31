@@ -14,7 +14,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -41,7 +41,7 @@ jobs:
           Write-Host "已重命名为: $exeName"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: caldera-launcher-windows
           path: dist/
@@ -49,7 +49,7 @@ jobs:
   build-windows-arm64:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -78,7 +78,7 @@ jobs:
           Write-Host "已重命名为: $exeName"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: caldera-launcher-windows-arm64
           path: dist/
@@ -97,7 +97,7 @@ jobs:
 #           - target: aarch64-unknown-linux-gnu
 #             arch: aarch64
 #     steps:
-#       - uses: actions/checkout@v4
+#       - uses: actions/checkout@v6
 #
 #       - name: Install Rust toolchain
 #         uses: dtolnay/rust-toolchain@stable
@@ -162,7 +162,7 @@ jobs:
 #           echo "已创建: ${ARCHIVE_NAME}.tar.gz（包内二进制名: caldera-launcher）"
 #
 #       - name: Upload artifact
-#         uses: actions/upload-artifact@v4
+#         uses: actions/upload-artifact@v7
 #         with:
 #           name: caldera-launcher-linux-${{ matrix.arch }}
 #           path: dist/
@@ -177,7 +177,7 @@ jobs:
 #           - target: aarch64-apple-darwin
 #             arch: arm64
 #     steps:
-#       - uses: actions/checkout@v4
+#       - uses: actions/checkout@v6
 #
 #       - name: Install Rust toolchain
 #         uses: dtolnay/rust-toolchain@stable
@@ -229,7 +229,7 @@ jobs:
 #           echo "已创建: ${ZIP_NAME}"
 #
 #       - name: Upload artifact
-#         uses: actions/upload-artifact@v4
+#         uses: actions/upload-artifact@v7
 #         with:
 #           name: caldera-launcher-macos-${{ matrix.arch }}
 #           path: dist/
@@ -239,42 +239,42 @@ jobs:
     needs: [ build-windows, build-windows-arm64 ]  # 仅保留 Windows 平台
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Download Windows artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: caldera-launcher-windows
           path: dist/
 
       - name: Download Windows ARM64 artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: caldera-launcher-windows-arm64
           path: dist/
 #
 #       - name: Download Linux x86_64 artifact
-#         uses: actions/download-artifact@v4
+#         uses: actions/download-artifact@v8
 #         with:
 #           name: caldera-launcher-linux-x86_64
 #           path: dist/
 #
 #       - name: Download Linux aarch64 artifact
-#         uses: actions/download-artifact@v4
+#         uses: actions/download-artifact@v8
 #         with:
 #           name: caldera-launcher-linux-aarch64
 #           path: dist/
 #
 #       - name: Download macOS x86_64 artifact
-#         uses: actions/download-artifact@v4
+#         uses: actions/download-artifact@v8
 #         with:
 #           name: caldera-launcher-macos-x86_64
 #           path: dist/
 #
 #       - name: Download macOS ARM64 artifact
-#         uses: actions/download-artifact@v4
+#         uses: actions/download-artifact@v8
 #         with:
 #           name: caldera-launcher-macos-arm64
 #           path: dist/
@@ -366,7 +366,7 @@ jobs:
           echo "path=CHANGELOG.md" >> $GITHUB_OUTPUT
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           body_path: CHANGELOG.md
