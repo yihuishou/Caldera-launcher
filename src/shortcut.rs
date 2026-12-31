@@ -1,17 +1,11 @@
 use std::path::PathBuf;
 
-/// 根据系统语言获取快捷方式名称（国际化）
+/// 桌面快捷方式 / Linux `.desktop` 条目的规范名称（产品名不随系统语言变化）
 fn get_shortcut_name() -> &'static str {
-    // 检测系统 locale：中文 → llama.cpp 启动器，其余默认英文
-    let locale = sys_locale::get_locale().unwrap_or_default();
-    if locale.starts_with("zh") {
-        "llama.cpp 启动器"
-    } else {
-        "llama.cpp launcher"
-    }
+    "Caldera Launcher"
 }
 
-/// 在用户桌面创建指向 llama-lunch.exe 的 .lnk 快捷方式
+/// 在用户桌面创建指向当前程序 exe 的 `.lnk` 快捷方式（Windows）
 #[cfg(target_os = "windows")]
 pub fn create_desktop_shortcut() -> Result<(), String> {
     // 1. 获取 exe 路径
@@ -33,7 +27,7 @@ pub fn create_desktop_shortcut() -> Result<(), String> {
     Ok(())
 }
 
-/// 在用户桌面创建 .desktop 快捷方式（Linux）
+/// 在用户桌面创建 `.desktop` 快捷方式（Linux）
 #[cfg(target_os = "linux")]
 pub fn create_desktop_shortcut() -> Result<(), String> {
     use std::fs;
@@ -66,9 +60,10 @@ pub fn create_desktop_shortcut() -> Result<(), String> {
 
 /// Linux 启动自愈：把快捷方式与开机自启里的可执行文件路径修正到当前程序。
 ///
-/// 发行包内的二进制名曾带版本号（`llama_cpp_launcher_v0.2.2_linux_x86_64`），
-/// 升级后旧 `.desktop` 的 `Exec=` 会指向已不存在的文件；系统语言变化还会留下
-/// 中/英两份快捷方式。这里幂等地重写 Exec/Icon、迁移文件名并同步 autostart。
+/// 发行包内的二进制名曾带版本号（`llama_cpp_launcher_v0.2.2_linux_x86_64` /
+/// `caldera_launcher_v*`），升级后旧 `.desktop` 的 `Exec=` 会指向已不存在的文件；
+/// 历史版本还会留下 llama.cpp 名称的快捷方式。这里幂等地重写 Exec/Icon、
+/// 迁移旧文件名并同步 autostart。
 #[cfg(target_os = "linux")]
 pub fn ensure_linux_integration() {
     let Ok(exe_path) = std::env::current_exe() else {
@@ -99,8 +94,14 @@ pub fn ensure_linux_integration() {
 #[cfg(not(target_os = "linux"))]
 pub fn ensure_linux_integration() {}
 
+/// 需要识别/迁移的快捷方式文件名（当前产品名 + 历史 llama.cpp 旧名）
 #[cfg(target_os = "linux")]
-const SHORTCUT_NAMES: [&str; 2] = ["llama.cpp 启动器", "llama.cpp launcher"];
+const SHORTCUT_NAMES: [&str; 4] = [
+    "Caldera Launcher",
+    "Caldera 启动器",
+    "llama.cpp 启动器",
+    "llama.cpp launcher",
+];
 
 #[cfg(target_os = "linux")]
 const ICON_FILENAME: &str = "caldera-launcher.png";
@@ -176,7 +177,13 @@ fn parse_exec(content: &str) -> Option<(PathBuf, String)> {
 fn is_launcher_binary(path: &std::path::Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with("llama_cpp_launcher") || n.starts_with("llama-cpp-launcher"))
+        .is_some_and(|n| {
+            let n = n.to_ascii_lowercase();
+            n.starts_with("caldera_launcher")
+                || n.starts_with("caldera-launcher")
+                || n.starts_with("llama_cpp_launcher")
+                || n.starts_with("llama-cpp-launcher")
+        })
 }
 
 /// 历史发行包里带版本号的二进制名（`llama_cpp_launcher_v0.2.2_linux_x86_64`）。
@@ -336,11 +343,20 @@ fn ensure_desktop_dir(
 /// XDG autostart 同样存绝对路径，升级后需要同步（保留 `--minimized` 等参数）。
 #[cfg(target_os = "linux")]
 fn ensure_autostart(exe: &std::path::Path) {
-    let Some(path) = dirs::config_dir().map(|d| d.join("autostart/llama-cpp-launcher.desktop"))
-    else {
+    let Some(config_dir) = dirs::config_dir() else {
         return;
     };
-    let Ok(content) = std::fs::read_to_string(&path) else {
+    for name in [
+        "autostart/caldera-launcher.desktop",
+        "autostart/llama-cpp-launcher.desktop",
+    ] {
+        ensure_autostart_file(&config_dir.join(name), exe);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn ensure_autostart_file(path: &std::path::Path, exe: &std::path::Path) {
+    let Ok(content) = std::fs::read_to_string(path) else {
         return;
     };
     let Some((exec_path, rest)) = parse_exec(&content) else {
@@ -358,7 +374,7 @@ fn ensure_autostart(exe: &std::path::Path) {
         exec_value.push(' ');
         exec_value.push_str(&rest);
     }
-    if std::fs::write(&path, set_entry_line(&content, "Exec", &exec_value)).is_ok() {
+    if std::fs::write(path, set_entry_line(&content, "Exec", &exec_value)).is_ok() {
         log::info!("[shortcut] 已更新开机自启路径: {}", path.display());
     }
 }
@@ -390,4 +406,14 @@ pub fn create_desktop_shortcut() -> Result<(), String> {
     symlink(&exe_path, &shortcut_path).map_err(|e| format!("创建快捷方式失败：{}", e))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcut_name_is_caldera_launcher() {
+        assert_eq!(get_shortcut_name(), "Caldera Launcher");
+    }
 }

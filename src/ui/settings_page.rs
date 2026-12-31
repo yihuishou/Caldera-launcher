@@ -2,6 +2,7 @@
 
 use crate::caldera::runtime::{self, RuntimeInfo};
 use crate::config::settings::AppSettings;
+use crate::shortcut::create_desktop_shortcut;
 use crate::theme::{AccentTheme, Palette};
 use crate::ui::common::{error, muted, open_url, progress_bar, tr};
 use crate::ui::widgets::{
@@ -13,6 +14,7 @@ use egui::{Color32, RichText, Sense, Stroke, Ui};
 #[derive(Default)]
 pub struct SettingsAction {
     pub refresh_runtime: bool,
+    pub toast: Option<String>,
     pub tops: Vec<f32>,
 }
 
@@ -70,6 +72,46 @@ pub fn render(
             );
             ui.add_space(8.0);
             let _ = &settings.realtime_save;
+
+            ui.add_space(14.0);
+            figma_field_header(
+                ui,
+                &tr(zh, "桌面快捷方式", "Desktop shortcut"),
+                Some(if zh {
+                    "在桌面创建指向当前程序的快捷方式"
+                } else {
+                    "Create a desktop shortcut pointing to this executable"
+                }),
+                pal,
+            );
+            ui.add_space(6.0);
+            if figma_auto_pill(
+                ui,
+                ui.id().with("settings_create_shortcut"),
+                &tr(zh, "创建桌面快捷方式", "Create desktop shortcut"),
+                false,
+                true,
+                pal,
+            )
+            .clicked()
+            {
+                match create_desktop_shortcut() {
+                    Ok(()) => {
+                        action.toast = Some(tr(
+                            zh,
+                            "桌面快捷方式已创建",
+                            "Desktop shortcut created",
+                        ));
+                    }
+                    Err(e) => {
+                        action.toast = Some(tr(
+                            zh,
+                            &format!("创建快捷方式失败：{e}"),
+                            &format!("Failed to create shortcut: {e}"),
+                        ));
+                    }
+                }
+            }
         },
     );
     action.tops.push(r.min.y);

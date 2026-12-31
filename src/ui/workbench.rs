@@ -665,7 +665,9 @@ fn draw_active_page_content(
             if out.refresh_runtime {
                 action.refresh_runtime = true;
             }
-            let _ = now;
+            if let Some(msg) = out.toast {
+                wc.shell.push_toast(msg, now);
+            }
             out.tops
         }
     }
