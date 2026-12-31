@@ -399,10 +399,6 @@ pub static SPECS: &[ParamSpec] = &[
     spec!("min-free-vram-mib", Service, Server, I, "关", "加载前最小空闲显存", "Min free VRAM MiB", "显存不足则 503", "Load only when this much VRAM is free"),
 ];
 
-pub fn spec_by_id(id: &str) -> Option<&'static ParamSpec> {
-    SPECS.iter().find(|s| s.id == id)
-}
-
 /// 生成参数 argv（不含 --host/--port/--model 等基础项）。
 pub fn build_param_args(values: &ParamMap) -> Vec<String> {
     let mut args = Vec::new();
@@ -686,44 +682,6 @@ pub fn parse_extra_args(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// 把 UI 文本转成对应类型的 ParamValue。
-pub fn value_from_text(kind: ParamKind, text: &str) -> Result<ParamValue, String> {
-    let t = text.trim();
-    match kind {
-        ParamKind::Bool => Ok(ParamValue::Bool(t == "true" || t == "1" || t == "on")),
-        ParamKind::Int => t
-            .parse::<i64>()
-            .map(ParamValue::Int)
-            .map_err(|_| format!("不是整数：{t}")),
-        ParamKind::Float => t
-            .parse::<f64>()
-            .map(ParamValue::Float)
-            .map_err(|_| format!("不是数字：{t}")),
-        ParamKind::Str | ParamKind::Optional => Ok(ParamValue::Str(t.to_string())),
-        ParamKind::Enum(allowed) => {
-            if t.is_empty() || allowed.contains(&t) {
-                Ok(ParamValue::Str(t.to_string()))
-            } else {
-                Err(format!("取值必须是 {:?}", allowed))
-            }
-        }
-        ParamKind::Repeat => Ok(ParamValue::List(
-            t.split('\n')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect(),
-        )),
-        ParamKind::Pair => {
-            let parts: Vec<String> = t.split_whitespace().map(|s| s.to_string()).collect();
-            if parts.len() == 2 {
-                Ok(ParamValue::List(parts))
-            } else {
-                Err("需要两个值，空格分隔".to_string())
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -803,11 +761,4 @@ mod tests {
         assert!(issues.is_empty(), "{:?}", issues);
     }
 
-    #[test]
-    fn text_roundtrip() {
-        assert_eq!(value_from_text(ParamKind::Int, "42").unwrap(), ParamValue::Int(42));
-        assert_eq!(value_from_text(ParamKind::Float, "0.85").unwrap(), ParamValue::Float(0.85));
-        assert!(value_from_text(ParamKind::Int, "x").is_err());
-        assert!(value_from_text(ParamKind::Enum(&["a", "b"]), "c").is_err());
-    }
 }

@@ -15,7 +15,7 @@ sys-locale = "0.3.2"
 
 dirs = "7.0"
 
-image = { version = "0.25", default-features = false, features = ["ico", "png"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 # llama.cpp 下载/解压相关（ureq: 同步下载 release 资产; zip/tar/flate2: 解压资产）
 ureq = { version = "3", features = ["gzip"] }
@@ -27,8 +27,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 
 [target.'cfg(windows)'.dependencies]
 shortcuts-rs = "1.1.1"
-raw-window-handle = "0.6.2"
-windows-sys = { version = "0.61.2", features = ["Win32_Graphics_Dwm", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_JobObjects", "Win32_Security"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_JobObjects"] }
 # AMD GPU 监控（运行时加载驱动自带的 amdadlx64.dll，无 AMD 显卡/驱动时初始化失败即降级）
 adlx-lite = "1.0.0"
 

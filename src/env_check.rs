@@ -48,10 +48,6 @@ impl Probe {
         matches!(self, Probe::Found { .. })
     }
 
-    /// 是否找到但版本过低
-    pub fn is_outdated(&self) -> bool {
-        matches!(self, Probe::Outdated { .. })
-    }
 }
 
 /// 本机最新的 Visual Studio 安装信息（要求 MSVC x64 工具链组件）
@@ -287,11 +283,6 @@ impl EnvCheckHandle {
     }
 }
 
-/// 同步执行一次完整检测（不经过后台线程；供测试/命令行场景）
-pub fn check_now() -> Vec<CheckResult> {
-    run_checks(|| false)
-}
-
 /// 依次执行全部探测；`is_cancelled` 为真则提前中止。
 fn run_checks(is_cancelled: impl Fn() -> bool) -> Vec<CheckResult> {
     let mut results = Vec::new();
@@ -306,14 +297,6 @@ fn run_checks(is_cancelled: impl Fn() -> bool) -> Vec<CheckResult> {
         });
     }
     results
-}
-
-/// 所有必需项是否都已找到
-pub fn all_required_found(results: &[CheckResult]) -> bool {
-    results
-        .iter()
-        .filter(|r| r.required)
-        .all(CheckResult::is_found)
 }
 
 /// 当前平台检测清单的 `(稳定 id, 是否必需)`（UI 测试与结果核对用）
@@ -1053,34 +1036,6 @@ mod tests {
     }
 
     #[test]
-    fn all_required_found_respects_required_flag() {
-        let found = Probe::Found {
-            version: "1.0".to_string(),
-            path: PathBuf::from("x"),
-        };
-        let ok = vec![
-            CheckResult {
-                key: Key::EnvCheckCmake,
-                required: true,
-                probe: found.clone(),
-            },
-            CheckResult {
-                key: Key::EnvCheckRocm,
-                required: false,
-                probe: Probe::Missing,
-            },
-        ];
-        assert!(all_required_found(&ok));
-
-        let bad = vec![CheckResult {
-            key: Key::EnvCheckCmake,
-            required: true,
-            probe: Probe::Missing,
-        }];
-        assert!(!all_required_found(&bad));
-    }
-
-    #[test]
     fn all_required_found_entries_needs_every_current_required_id() {
         assert!(!all_required_found_entries(&[]));
 
@@ -1186,7 +1141,6 @@ mod tests {
             Probe::Missing
         );
         assert!(!Probe::Missing.is_found());
-        assert!(!Probe::Missing.is_outdated());
     }
 
     #[test]

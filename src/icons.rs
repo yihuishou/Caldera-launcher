@@ -1,7 +1,5 @@
-#![allow(dead_code)]
-
 use egui::{
-    epaint::PathShape, Color32, ColorImage, CornerRadius, Painter, Pos2, Rect, Shape, Stroke,
+    epaint::PathShape, Color32, ColorImage, Painter, Pos2, Rect, Shape, Stroke,
     TextureHandle, TextureOptions, Vec2,
 };
 use std::collections::HashMap;
@@ -438,8 +436,6 @@ pub struct IconCache {
     wrench: Option<TextureHandle>,
     gear: Option<TextureHandle>,
     cube: Option<TextureHandle>,
-    wordmark_dark: Option<TextureHandle>,
-    wordmark_light: Option<TextureHandle>,
 }
 
 // Caldera 火山徽标（64x64 viewBox）——轮廓均由 caldera-launcher.png 逐层提取：
@@ -606,14 +602,6 @@ fn paint_badge(buf: &mut [u8], sz: usize, accent: Color32) {
     paint_volcano_foreground(buf, sz, accent);
 }
 
-/// Render complete Caldera app icon (rounded square + volcano) at `sz x sz` RGBA.
-pub fn render_brand_icon_rgba(sz: usize) -> Vec<u8> {
-    let accent = Color32::from_rgb(0xFF, 0x2D, 0x55);
-    let mut buf = vec![0_u8; sz * sz * 4];
-    paint_badge(&mut buf, sz, accent);
-    buf
-}
-
 impl IconCache {
     pub fn mascot_texture(&mut self, ctx: &egui::Context, accent: Color32) -> &TextureHandle {
         let key = ((accent.r() as u32) << 16) | ((accent.g() as u32) << 8) | (accent.b() as u32);
@@ -681,101 +669,6 @@ impl IconCache {
         })
     }
 
-    /// Official `llama.cpp` wordmark from `DSH/assets/llama-cpp-logo/llama-cpp-lockup-dark.svg`
-    /// (`x: 752..3596, y: 100..582`, rendered at `520 x 88` crisp 2x supersampled RGBA).
-    pub fn wordmark_texture(&mut self, ctx: &egui::Context, dark: bool) -> &TextureHandle {
-        let slot = if dark {
-            &mut self.wordmark_dark
-        } else {
-            &mut self.wordmark_light
-        };
-        slot.get_or_insert_with(|| {
-            const W: usize = 520;
-            const H: usize = 88;
-            const OX: f32 = 752.0;
-            const OY: f32 = 100.0;
-            const SCALE: f32 = 520.0 / (3596.0 - 752.0);
-            let mut buf = vec![0_u8; W * H * 4];
-            let ink = if dark {
-                Color32::from_rgb(0xFA, 0xFA, 0xFA)
-            } else {
-                Color32::from_rgb(0x1C, 0x1C, 0x1E)
-            };
-            let orange = Color32::from_rgb(0xEE, 0x6C, 0x1E);
-
-            // "llama" path from llama-cpp-lockup-dark.svg
-            fill_subpaths_rgba_box(
-                &mut buf, W, H, OX, OY, SCALE,
-                "M762.986 488.753V437.178H870.92V196.851Q870.92 181.963 861.35 172.393Q851.779 162.822 836.892 162.822H773.62V111.247H846.462Q890.061 111.247 911.861 133.047Q934.192 155.91 934.192 198.978V437.178H1026.708V488.753ZM1082.004 488.753V437.178H1189.939V196.851Q1189.939 181.963 1180.368 172.393Q1170.798 162.822 1155.91 162.822H1092.638V111.247H1165.481Q1209.08 111.247 1230.879 133.047Q1253.211 155.91 1253.211 198.978V437.178H1345.726V488.753ZM1503.64 495.133Q1477.587 495.133 1455.787 485.562Q1434.519 475.992 1422.025 457.648Q1409.53 439.305 1409.53 415.91Q1409.53 379.755 1431.861 359.55Q1454.192 339.346 1497.26 330.838L1585.521 309.571Q1585.521 294.683 1582.331 284.581Q1579.141 274.479 1573.292 267.035Q1560 251.616 1534.479 251.616Q1510.02 251.616 1496.728 262.781Q1481.84 276.074 1478.119 298.937H1412.188Q1418.037 251.616 1453.129 223.436Q1484.499 198.446 1533.415 198.446Q1591.37 198.446 1620.082 229.284Q1649.325 260.123 1649.325 315.419V462.168Q1649.325 469.611 1651.718 475.46Q1654.11 481.309 1657.832 481.309V488.753H1589.243V446.748Q1587.648 449.407 1586.053 452.065Q1577.014 466.421 1563.722 475.992Q1550.429 485.562 1534.744 490.348Q1519.059 495.133 1503.64 495.133ZM1515.337 445.685Q1538.2 445.685 1553.62 437.71Q1570.634 429.202 1578.078 412.986Q1585.521 396.769 1585.521 378.16V356.36L1515.337 373.906Q1492.474 378.16 1483.436 387.198Q1474.928 396.237 1474.928 412.188Q1474.928 427.607 1485.562 436.646Q1496.196 445.685 1515.337 445.685ZM1709.407 488.753V204.826H1762.577L1764.172 253.211Q1764.703 251.084 1765.767 248.425Q1770.02 235.133 1776.933 223.701Q1783.845 212.27 1794.213 205.358Q1804.581 198.446 1818.937 198.446Q1844.99 198.446 1857.219 216.524Q1866.258 229.284 1871.043 251.616Q1876.892 230.348 1889.121 217.055Q1906.667 198.446 1932.188 198.446Q1964.622 198.446 1979.509 221.309Q1994.397 244.172 1994.397 294.151V488.753H1934.315V306.38Q1934.315 275.542 1928.466 263.845Q1922.618 252.679 1909.857 252.679Q1901.35 252.679 1894.438 257.996Q1888.057 263.845 1885.133 272.352Q1882.209 280.859 1881.411 289.898Q1880.613 298.937 1880.613 306.912V488.753H1823.19V306.38Q1823.19 276.605 1817.873 264.376Q1812.025 252.679 1798.732 252.679Q1790.225 252.679 1783.313 257.996Q1776.933 263.845 1774.008 272.352Q1771.084 280.859 1770.286 289.898Q1769.489 298.937 1769.489 306.912V488.753ZM2141.677 495.133Q2115.624 495.133 2093.824 485.562Q2072.556 475.992 2060.061 457.648Q2047.566 439.305 2047.566 415.91Q2047.566 379.755 2069.898 359.55Q2092.229 339.346 2135.297 330.838L2223.558 309.571Q2223.558 294.683 2220.368 284.581Q2217.178 274.479 2211.329 267.035Q2198.037 251.616 2172.515 251.616Q2148.057 251.616 2134.765 262.781Q2119.877 276.074 2116.155 298.937H2050.225Q2056.074 251.616 2091.166 223.436Q2122.536 198.446 2171.452 198.446Q2229.407 198.446 2258.119 229.284Q2287.362 260.123 2287.362 315.419V462.168Q2287.362 469.611 2289.755 475.46Q2292.147 481.309 2295.869 481.309V488.753H2227.28V446.748Q2225.685 449.407 2224.09 452.065Q2215.051 466.421 2201.759 475.992Q2188.466 485.562 2172.781 490.348Q2157.096 495.133 2141.677 495.133ZM2153.374 445.685Q2176.237 445.685 2191.656 437.71Q2208.671 429.202 2216.115 412.986Q2223.558 396.769 2223.558 378.16V356.36L2153.374 373.906Q2130.511 378.16 2121.472 387.198Q2112.965 396.237 2112.965 412.188Q2112.965 427.607 2123.599 436.646Q2134.233 445.685 2153.374 445.685Z",
-                ink,
-            );
-            // ".cpp" path from llama-cpp-lockup-dark.svg
-            fill_subpaths_rgba_box(
-                &mut buf, W, H, OX, OY, SCALE,
-                "M2450.593 488.753V413.252H2529.284V488.753ZM2814.806 495.133Q2774.397 495.133 2744.09 476.524Q2721.759 462.699 2707.403 441.963Q2693.047 421.227 2686.401 396.769Q2679.755 372.311 2679.755 346.789Q2679.755 302.127 2696.237 269.162Q2707.935 246.83 2726.278 230.879Q2744.622 214.928 2767.219 206.687Q2789.816 198.446 2814.806 198.446Q2847.771 198.446 2873.824 211.207Q2900.409 223.967 2916.892 247.096Q2933.374 270.225 2939.223 298.405L2876.483 307.975Q2871.166 285.112 2855.215 270.225Q2839.264 255.337 2815.337 255.337Q2782.372 255.337 2763.763 279.796Q2745.685 304.254 2745.685 346.789Q2745.685 389.325 2763.763 413.783Q2782.904 438.241 2815.337 438.241Q2838.732 438.241 2855.215 423.885Q2872.229 410.061 2877.546 381.881L2940.286 391.452Q2934.969 421.227 2919.018 443.558Q2900.409 469.08 2873.027 482.106Q2845.644 495.133 2814.806 495.133ZM3002.495 571.166V204.826H3063.108L3064.172 255.337Q3067.894 247.362 3072.147 239.918Q3080.654 225.031 3092.352 215.992Q3115.746 198.446 3149.775 198.446Q3189.121 198.446 3214.642 218.119Q3233.783 233.538 3244.949 254.806Q3256.115 276.074 3260.634 299.734Q3265.153 323.395 3265.153 346.789Q3265.153 387.73 3252.924 421.227Q3240.164 454.724 3214.642 474.928Q3189.121 495.133 3149.775 495.133Q3129.039 495.133 3110.695 486.892Q3092.352 478.65 3079.059 463.231Q3071.084 454.724 3065.767 444.09V571.166ZM3133.292 438.241Q3164.663 438.241 3182.209 415.378Q3199.223 391.984 3199.223 346.789Q3199.223 301.595 3182.209 278.2Q3164.663 255.337 3133.292 255.337Q3113.088 255.337 3098.2 265.44Q3084.908 273.947 3077.73 287.505Q3070.552 301.063 3068.16 316.748Q3065.767 332.434 3065.767 346.789Q3065.767 377.628 3073.742 397.832Q3081.718 416.973 3097.137 427.607Q3112.556 438.241 3133.292 438.241ZM3321.513 571.166V204.826H3382.127L3383.19 255.337Q3386.912 247.362 3391.166 239.918Q3399.673 225.031 3411.37 215.992Q3434.765 198.446 3468.793 198.446Q3508.139 198.446 3533.661 218.119Q3552.802 233.538 3563.967 254.806Q3575.133 276.074 3579.652 299.734Q3584.172 323.395 3584.172 346.789Q3584.172 387.73 3571.943 421.227Q3559.182 454.724 3533.661 474.928Q3508.139 495.133 3468.793 495.133Q3448.057 495.133 3429.714 486.892Q3411.37 478.65 3398.078 463.231Q3390.102 454.724 3384.785 444.09V571.166ZM3452.311 438.241Q3483.681 438.241 3501.227 415.378Q3518.241 391.984 3518.241 346.789Q3518.241 301.595 3501.227 278.2Q3483.681 255.337 3452.311 255.337Q3432.106 255.337 3417.219 265.44Q3403.926 273.947 3396.748 287.505Q3389.571 301.063 3387.178 316.748Q3384.785 332.434 3384.785 346.789Q3384.785 377.628 3392.761 397.832Q3400.736 416.973 3416.155 427.607Q3431.575 438.241 3452.311 438.241Z",
-                orange,
-            );
-            let tex_key = if dark { "wordmark_llama_cpp_dark" } else { "wordmark_llama_cpp_light" };
-            ctx.load_texture(tex_key, ColorImage::from_rgba_unmultiplied([W, H], &buf), TextureOptions::LINEAR)
-        })
-    }
-}
-
-/// Official `llama-icon-dark.svg` / `llama-icon-light.svg` (`600x600` viewBox) geometric `L` llama mark
-pub fn paint_llama_logo(painter: &Painter, center: Pos2, size: f32, dark: bool) {
-    let origin = center - Vec2::splat(size * 0.5);
-    let s = size / 600.0;
-    let fill = if dark {
-        Color32::from_rgb(0xFA, 0xFA, 0xFA)
-    } else {
-        Color32::from_rgb(0x1C, 0x1C, 0x1E)
-    };
-    let tx = |pts: &[(f32, f32)]| -> Vec<Pos2> {
-        pts.iter()
-            .map(|&(x, y)| origin + Vec2::new(x * s, y * s))
-            .collect()
-    };
-
-    let bottom = tx(&[
-        (600.0, 392.0),
-        (504.25, 558.0),
-        (487.25, 584.07),
-        (458.19, 600.0),
-        (426.86, 600.0),
-        (120.0, 600.0),
-        (240.0, 392.0),
-    ]);
-    painter.add(Shape::convex_polygon(bottom, fill, Stroke::NONE));
-
-    let top = tx(&[
-        (240.0, 392.0),
-        (0.0, 392.0),
-        (199.60, 46.03),
-        (216.03, 17.55),
-        (246.41, 0.0),
-        (279.29, 0.0),
-        (466.15, 0.0),
-    ]);
-    painter.add(Shape::convex_polygon(top, fill, Stroke::NONE));
-}
-
-pub fn paint_official_wordmark(
-    ctx: &egui::Context,
-    cache: &mut IconCache,
-    painter: &Painter,
-    center: Pos2,
-    width: f32,
-    dark: bool,
-) {
-    let tex = cache.wordmark_texture(ctx, dark);
-    let h = width * (88.0 / 520.0);
-    let rect = Rect::from_center_size(center, Vec2::new(width, h));
-    painter.image(
-        tex.id(),
-        rect,
-        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-        Color32::WHITE,
-    );
 }
 
 pub fn paint_mascot_badge(
@@ -894,48 +787,6 @@ pub fn paint_logs_icon(painter: &Painter, rect: Rect, color: Color32) {
     painter.line_segment([p(1.0, 14.2), p(12.5, 14.2)], st);
 }
 
-/// Preset Card Copy icon (`[❏]` overlapping two rounded squares, matching Figma Image 1)
-pub fn paint_copy_icon(painter: &Painter, rect: Rect, color: Color32) {
-    let st = Stroke::new(1.2, color);
-    let back = Rect::from_min_size(rect.min + Vec2::new(4.0, 1.5), Vec2::splat(9.0));
-    painter.rect_stroke(back, CornerRadius::same(2), st, egui::StrokeKind::Inside);
-    let front = Rect::from_min_size(rect.min + Vec2::new(1.5, 4.0), Vec2::splat(9.0));
-    painter.rect_filled(
-        front,
-        CornerRadius::same(2),
-        Color32::from_rgb(0x2C, 0x2C, 0x2E),
-    );
-    painter.rect_stroke(front, CornerRadius::same(2), st, egui::StrokeKind::Inside);
-}
-
-/// Preset Card Paste icon (`(⊕)` circle with centered plus, matching Figma Image 1)
-pub fn paint_paste_icon(painter: &Painter, rect: Rect, color: Color32) {
-    let c = rect.center();
-    let r = (rect.width().min(rect.height()) * 0.43).max(4.5);
-    let st = Stroke::new(1.2, color);
-    painter.circle_stroke(c, r, st);
-    let arm = r * 0.48;
-    painter.line_segment([c - Vec2::new(arm, 0.0), c + Vec2::new(arm, 0.0)], st);
-    painter.line_segment([c - Vec2::new(0.0, arm), c + Vec2::new(0.0, arm)], st);
-}
-
-/// Terminal prompt icon (`>_` in rounded box) for Build Logs (`Image 7`)
-pub fn paint_terminal_icon(painter: &Painter, rect: Rect, color: Color32) {
-    let r = rect.shrink(1.0);
-    let st = Stroke::new(1.5, color);
-    painter.rect_stroke(r, CornerRadius::same(3), st, egui::StrokeKind::Inside);
-    let c = r.center();
-    painter.add(PathShape::line(
-        vec![
-            c + Vec2::new(-4.5, -2.5),
-            c + Vec2::new(-1.5, 0.0),
-            c + Vec2::new(-4.5, 2.5),
-        ],
-        st,
-    ));
-    painter.line_segment([c + Vec2::new(0.5, 2.5), c + Vec2::new(4.2, 2.5)], st);
-}
-
 pub fn paint_play_triangle(painter: &Painter, center: Pos2, size: f32, color: Color32) {
     let hw = size * 0.42;
     let hh = size * 0.50;
@@ -948,22 +799,6 @@ pub fn paint_play_triangle(painter: &Painter, center: Pos2, size: f32, color: Co
         color,
         Stroke::NONE,
     ));
-}
-
-pub fn paint_pause_bars(painter: &Painter, center: Pos2, size: f32, color: Color32) {
-    let bw = (size * 0.24).max(2.0);
-    let gap = bw * 1.1;
-    let hh = size * 0.45;
-    painter.rect_filled(
-        Rect::from_center_size(center - Vec2::new(gap, 0.0), Vec2::new(bw, hh * 2.0)),
-        CornerRadius::same(1),
-        color,
-    );
-    painter.rect_filled(
-        Rect::from_center_size(center + Vec2::new(gap, 0.0), Vec2::new(bw, hh * 2.0)),
-        CornerRadius::same(1),
-        color,
-    );
 }
 
 #[derive(Clone, Copy)]
@@ -1002,29 +837,3 @@ pub fn paint_chevron(painter: &Painter, center: Pos2, size: f32, dir: ChevronDir
     painter.add(PathShape::line(pts, stroke));
 }
 
-pub fn paint_warning_triangle(painter: &Painter, center: Pos2, size: f32, color: Color32) {
-    let h = size * 0.48;
-    let w = size * 0.54;
-    painter.add(Shape::convex_polygon(
-        vec![
-            center + Vec2::new(0.0, -h),
-            center + Vec2::new(w, h),
-            center + Vec2::new(-w, h),
-        ],
-        color,
-        Stroke::NONE,
-    ));
-    let bar = Color32::from_rgb(0x1C, 0x1C, 0x1E);
-    painter.line_segment(
-        [
-            center + Vec2::new(0.0, -h * 0.25),
-            center + Vec2::new(0.0, h * 0.35),
-        ],
-        Stroke::new((size * 0.11).max(1.8), bar),
-    );
-    painter.circle_filled(
-        center + Vec2::new(0.0, h * 0.68),
-        (size * 0.075).max(1.3),
-        bar,
-    );
-}

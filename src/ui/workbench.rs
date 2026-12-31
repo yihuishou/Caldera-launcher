@@ -60,22 +60,6 @@ enum ModuleId {
 }
 
 impl NavPage {
-    pub fn from_key(key: &str) -> Option<Self> {
-        match key.trim().to_ascii_lowercase().as_str() {
-            "launch" => Some(Self::Launch),
-            "server" => Some(Self::Server),
-            "model" | "models" => Some(Self::Model),
-            "params" | "parameters" => Some(Self::Params),
-            "presets" => Some(Self::Presets),
-            "logs" => Some(Self::Logs),
-            "command" => Some(Self::Command),
-            "build" => Some(Self::Build),
-            "build_logs" | "buildlogs" => Some(Self::BuildLogs),
-            "mcp" => Some(Self::Mcp),
-            "settings" => Some(Self::Settings),
-            _ => None,
-        }
-    }
 
     pub fn as_index(self) -> usize {
         match self {

@@ -1,10 +1,8 @@
-#![allow(dead_code)]
-
-use crate::icons::{paint_chevron, paint_play_triangle, ChevronDir};
+use crate::icons::paint_play_triangle;
 use crate::motion::{anim_spring, lerp_color, scale_rect_about_center};
 use crate::theme::Palette;
 use egui::{
-    Align, Color32, CornerRadius, FontId, Id, Layout, Painter, Pos2, Rect, Response, Sense, Stroke,
+    Align, Color32, CornerRadius, FontId, Id, Layout, Pos2, Rect, Response, Sense, Stroke,
     Ui, Vec2,
 };
 
@@ -59,26 +57,6 @@ pub fn figma_toggle(ui: &mut Ui, id: Id, on: &mut bool, pal: &Palette) -> bool {
         Rect::from_min_size(Pos2::new(knob_x, rect.top() + 3.0), Vec2::new(knob_w, 12.0));
     painter.rect_filled(knob_rect, CornerRadius::same(6), pal.knob);
 
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp.clicked()
-}
-
-/// 启动页 `35x17 r:6` 开关
-pub fn figma_launch_toggle(ui: &mut Ui, id: Id, on: &mut bool, pal: &Palette) -> bool {
-    let desired = Vec2::new(35.0, 17.0);
-    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
-    if resp.clicked() {
-        *on = !*on;
-    }
-    let t = anim_spring(ui.ctx(), id, if *on { 1.0 } else { 0.0 }).clamp(0.0, 1.0);
-    let bg = lerp_color(pal.launch_control, pal.accent, t);
-    let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(6), bg);
-    let kx = rect.left() + 3.0 + t * (rect.width() - 6.0 - 11.0);
-    let kr = Rect::from_min_size(Pos2::new(kx, rect.top() + 3.0), Vec2::new(11.0, 11.0));
-    p.rect_filled(kr, CornerRadius::same(6), Color32::WHITE);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -371,20 +349,6 @@ pub fn figma_toggle_row(
     changed
 }
 
-/// 胶囊按钮（带弹簧按压缩放与悬停着色）
-pub fn figma_pill_button(
-    ui: &mut Ui,
-    id: Id,
-    label: &str,
-    size: Vec2,
-    fill: Color32,
-    text_color: Color32,
-    stroke: Option<Stroke>,
-    radius: u8,
-) -> Response {
-    figma_pill_button_enabled(ui, id, label, size, fill, text_color, stroke, radius, true)
-}
-
 pub fn figma_pill_button_enabled(
     ui: &mut Ui,
     id: Id,
@@ -506,66 +470,6 @@ pub fn figma_auto_pill(
         9,
         enabled,
     )
-}
-
-/// 日志级别 6 段选择器（`309x31 r:5`）
-pub fn figma_segmented_log_verbosity(
-    ui: &mut Ui,
-    id: Id,
-    selected: &mut usize,
-    labels: &[&str; 6],
-    pal: &Palette,
-) -> bool {
-    let size = Vec2::new(309.0, 31.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let mut changed = false;
-
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(5), pal.bg_input);
-
-    let pad_x = 5.0;
-    let pill_w = (rect.width() - pad_x * 2.0) / 6.0;
-    let spring_idx = anim_spring(ui.ctx(), id.with("idx"), *selected as f32).clamp(0.0, 5.0);
-
-    let pill_rect = Rect::from_min_size(
-        Pos2::new(rect.left() + pad_x + spring_idx * pill_w, rect.top() + 4.0),
-        Vec2::new(pill_w - 2.0, 23.0),
-    );
-    ui.painter()
-        .rect_filled(pill_rect, CornerRadius::same(4), pal.pill_dark);
-
-    for (idx, lbl) in labels.iter().enumerate() {
-        let seg_rect = Rect::from_min_size(
-            Pos2::new(
-                rect.left() + pad_x + (idx as f32) * pill_w,
-                rect.top() + 2.0,
-            ),
-            Vec2::new(pill_w, 27.0),
-        );
-        let resp = ui.interact(seg_rect, id.with(("seg", idx)), Sense::click());
-        if resp.clicked() {
-            *selected = idx;
-            changed = true;
-        }
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        let closeness = (1.0 - (spring_idx - idx as f32).abs()).clamp(0.0, 1.0);
-        let active_tc = if pal.dark {
-            Color32::WHITE
-        } else {
-            pal.text_primary
-        };
-        let tc = lerp_color(pal.text_soft, active_tc, closeness);
-        ui.painter().text(
-            seg_rect.center(),
-            egui::Align2::CENTER_CENTER,
-            *lbl,
-            FontId::proportional(11.5),
-            tc,
-        );
-    }
-    changed
 }
 
 /// 可复用多选 Chip 组
@@ -999,16 +903,6 @@ pub fn figma_custom_scrollbar(
     if resp.hovered() || resp.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-}
-
-/// 分组展开/折叠小箭头
-pub fn paint_dropdown_chevron(painter: &Painter, center: Pos2, open_t: f32, color: Color32) {
-    let dir = if open_t > 0.5 {
-        ChevronDir::Up
-    } else {
-        ChevronDir::Down
-    };
-    paint_chevron(painter, center, 9.0, dir, Stroke::new(1.5, color));
 }
 
 /// 统一居中模态弹窗（遮罩 + 居中卡片 + 点击外部/Esc 关闭；返回是否应当关闭）

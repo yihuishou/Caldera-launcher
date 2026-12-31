@@ -3,16 +3,6 @@ use crate::i18n;
 use crate::theme::Palette;
 use crate::ui::widgets;
 
-pub fn render_for_dialog(
-    ui: &mut egui::Ui,
-    settings: &mut AppSettings,
-    lang: &i18n::Language,
-    pal: &Palette,
-    card_w: f32,
-) {
-    let _ = render(ui, settings, lang, pal, card_w);
-}
-
 /// MCP 管理面板：
 /// 读取用户已有的 Cursor-compatible mcpServers 配置 → 可视化 → 启用/禁用 →
 /// 启动 llama-server 时由 ServerManager 生成"当前启用"配置并拼接 --mcp-servers-config。

@@ -21,9 +21,6 @@ pub struct RuntimeInfo {
 }
 
 impl RuntimeInfo {
-    pub fn has_flag(&self, flag: &str) -> bool {
-        self.flags.iter().any(|f| f == flag)
-    }
 }
 
 /// 隐藏子进程控制台窗口。
