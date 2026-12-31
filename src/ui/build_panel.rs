@@ -978,7 +978,7 @@ mod tests {
     fn can_build_needs_required_tools_and_source() {
         let env_handle = EnvCheckHandle::new();
         let clone_handle = crate::build::CloneHandle::default();
-        let source_dir = std::env::temp_dir().join("llama_launcher_can_build_probe");
+        let source_dir = std::env::temp_dir().join("caldera_launcher_can_build_probe");
         let _ = std::fs::remove_dir_all(&source_dir);
         std::fs::create_dir_all(&source_dir).unwrap();
 
@@ -1044,7 +1044,7 @@ mod tests {
     fn can_build_requires_rocm_entry() {
         let env_handle = EnvCheckHandle::new();
         let clone_handle = crate::build::CloneHandle::default();
-        let source_dir = std::env::temp_dir().join("llama_launcher_can_build_rocm_probe");
+        let source_dir = std::env::temp_dir().join("caldera_launcher_can_build_rocm_probe");
         let _ = std::fs::remove_dir_all(&source_dir);
         std::fs::create_dir_all(&source_dir).unwrap();
         std::fs::write(source_dir.join("CMakeLists.txt"), "").unwrap();

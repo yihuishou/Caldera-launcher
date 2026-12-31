@@ -1,7 +1,7 @@
 //! 网络工具（系统代理 + 共享 ureq Agent 构建）
 //!
-//! 供 updater（软件自更新）与 downloader（llama.cpp 下载）共用，
-//! 避免两个模块各自复制 Agent 构建与超时/UA 常量。
+//! 供 updater（软件自更新）、model_download（模型下载）与 package（内嵌 Python 打包）共用，
+//! 避免各模块重复实现 Agent 构建与超时/UA 常量。
 //!
 //! ## 系统代理
 //! ureq 默认只读环境变量代理（需 feature）且**不读 Windows 系统代理注册表**。
@@ -27,7 +27,7 @@ pub const CHUNK_SIZE: usize = 8192;
 pub const ERR_NETWORK: &str = "network-error";
 
 /// 构建共享 ureq Agent：带超时 + User-Agent + 系统代理（有则用）。
-/// updater/downloader 统一调用，避免重复实现。
+/// updater / model_download / package 统一调用，避免重复实现。
 pub fn build_agent() -> ureq::Agent {
     let mut builder = ureq::Agent::config_builder()
         .timeout_connect(Some(std::time::Duration::from_secs(NETWORK_TIMEOUT_SECS)));

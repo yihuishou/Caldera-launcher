@@ -2,40 +2,38 @@
 
 ## OVERVIEW
 
-llama-server 和 ggml-rpc-server 的进程管理、状态机、日志聚合。具体参数和 UI 交互见根 AGENTS.md / ui/AGENTS.md。
+管理 Caldera 服务进程（`bin/basalt serve`）的生命周期、状态机、日志聚合与 `/health` 探测。参数拼接见 `src/caldera/command.rs` 与 `src/caldera/params.rs`，UI 见 `src/ui/AGENTS.md`。
 
 ## STRUCTURE
 
-- server.rs: ServerManager, ServerState, LogEntry(text+LogLevel)；llama-server 生命周期 + launch_command 捕获 + 日志等级检测
-- rpc.rs: RpcManager, RpcState, RpcConnection；ggml-rpc-server 生命周期（亦捕获 stdout/stderr 日志缓冲，与 server 同模式）
-- mod.rs: ErrorInfo(Key/WithDetail)——存 i18n 键，status_text(lang) 渲染时实时解析
+- mod.rs: 仅导出 `server`
+- server.rs:
+  - `ServerManager`：`start(&AppSettings)` / `stop()` / `tick()` / `snapshot()` / `state()` / `is_active()` / `is_ready()` / `logs()` / `clear_logs()`
+  - `ServerState`：`Idle → Starting → Loading → Ready / Unloaded / Swapping → Stopping / Error(String)`
+  - `ServerSnapshot`：状态、加载百分比、模型名、日志版本 `log_rev`、进程存活
+  - `LogEntry` / `LogLevel`（Info/Warn/Error）：stdout/stderr 各一条读取线程写入 `VecDeque` 环形缓冲，`MAX_LOG_LINES = 10_000`
+  - 进程树回收：Windows Job Object（`attach`）、Unix 进程组；停止先尝试 `POST /unload` 优雅卸载，超时后强杀进程树
+  - 日志等级检测与进度解析辅助函数（按时间戳 / 关键字 / `percent` 字段）
 
 ## WHERE TO LOOK
 
-| Task                               | Location  | Notes                                    |
-|------------------------------------|-----------|------------------------------------------|
-| ServerManager 状态机                  | server.rs | Idle → Starting → Running/Stopping/Error |
-| RpcManager 生命周期                    | rpc.rs    | Idle → Starting → Running/Stopping       |
-| LogEntry / VecDeque<LogEntry> | server.rs:39 | 内部 VecDeque 环形缓冲，logs() 对外转 Vec；容量限制 10_000 行 |
-| 日志等级检测                          | server.rs | detect_log_level() 基于时间戳+单字母标识符检测    |
-| 进度解析                            | server.rs | parse_progress() 从日志提取 prefill 进度      |
-| 启动命令构建                          | server.rs | build_launch_command() 生成 CLI 命令字符串    |
-| ErrorInfo 语言无关错误                 | mod.rs    | 存 Key/WithDetail，渲染时解析，语言切换实时生效       |
+| Task | Location | Notes |
+|---|---|---|
+| 服务启动 | server.rs (`start`) | 通过 `caldera::command::build_serve_args` 生成参数；已运行则幂等返回 |
+| 状态推进 | server.rs (`tick`) | 每帧由 `CalderaApp::logic` 调用：进程退出检测 + 限频 `/health` |
+| 就绪判定 | server.rs + `caldera/health.rs` | 以 `loaded` / `loading` / `percent` / `swap` 为准，不依赖 HTTP 200 |
+| 日志读取 | server.rs (`logs` / `clear_logs`) | UI 通过 `log_rev` 判断是否变化 |
+| 进程树终止 | server.rs (`stop`) | 取消优雅卸载后 `kill_tree` |
 
 ## CONVENTIONS
 
-- Arc<Mutex<InnerState>> 包裹 std::process::Child
-- stdout/stderr: 各一个 thread::spawn, BufReader→lines→push_back
-- Windows: CREATE_NO_WINDOW (0x08000000), cfg(windows) 分支
-- Drop trait 自动 stop()
-- 日志等级: 时间戳+单字母标识符（I/W/E）检测，回退到关键字匹配
-- 日志容量: MAX_LOG_LINES = 10_000，超出丢弃最旧行
-- 命令构建区: server.rs:216-1007（build_launch_command + 变体参数拼接），改参数集中在此区
-- 内联测试: server.rs:1923（rpc.rs 零测试）
+- `std::process::Child` 由 `Arc<Mutex<..>>` 包裹；`Drop` 自动 `stop()`。
+- Windows 子进程使用 `caldera::runtime::configure_command` 隐藏控制台窗口（`CREATE_NO_WINDOW`）。
+- 日志容量固定 `MAX_LOG_LINES = 10_000`，超出丢弃最旧行。
+- 错误原因以字符串返回给 UI，由 UI 层做本地化展示。
 
 ## ANTI-PATTERNS
 
-- start(): path非空 + is_file()；已运行则直接返回（幂等）
-- 错误消息走 i18n，禁止硬编码。
-- stop() 时通过 child.take() 使日志线程自然退出。
-- UI 直接调用进程启动/停止（必须通过 ServerManager/RpcManager）
+- 在 UI / app 中绕过 `ServerManager` 直接启动或停止 `basalt serve`
+- 依赖 HTTP 200 判断服务就绪（加载中也可能返回 200）
+- 在 `tick()` 中高频请求 `/health` 或阻塞等待子进程退出

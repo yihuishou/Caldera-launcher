@@ -4,8 +4,8 @@ use crate::theme::Palette;
 use crate::ui::widgets;
 
 /// MCP 管理面板：
-/// 读取用户已有的 Cursor-compatible mcpServers 配置 → 可视化 → 启用/禁用 →
-/// 启动 llama-server 时由 ServerManager 生成"当前启用"配置并拼接 --mcp-servers-config。
+/// 读取用户已有的 Cursor-compatible mcpServers 配置 → 可视化 → 启用/禁用并保存。
+/// 注意：当前尚未把启用项注入 `basalt serve` 启动参数，面板仅保存配置。
 pub fn render(
     ui: &mut egui::Ui,
     settings: &mut AppSettings,

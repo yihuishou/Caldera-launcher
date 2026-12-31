@@ -17,7 +17,7 @@ dirs = "7.0"
 
 image = { version = "0.25", default-features = false, features = ["png"] }
 
-# llama.cpp 下载/解压相关（ureq: 同步下载 release 资产; zip/tar/flate2: 解压资产）
+# 网络与更新/下载（ureq: 同步 HTTP 请求; tar/flate2: Linux 更新包解压）
 ureq = { version = "3", features = ["gzip"] }
 tar = "0.4"
 flate2 = "1"

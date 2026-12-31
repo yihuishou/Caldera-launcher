@@ -16,7 +16,7 @@
 //! 无 Tag → `checkout <branch>` + `pull --ff-only`。
 //!
 //! 日志：worker 把每条 git 命令与 stderr 输出追加进 [`BuildLog`]（VecDeque 环形缓冲，
-//! 容量 [`MAX_LOG_LINES`]，与 server/rpc 日志同规格），供「llama.cpp 编译日志」面板展示；
+//! 容量 [`MAX_LOG_LINES`]，与 server 日志同规格），供「编译日志」面板展示；
 //! 后续 CMake 配置/构建阶段复用同一缓冲。
 
 use std::collections::VecDeque;

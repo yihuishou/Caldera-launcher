@@ -2,36 +2,37 @@
 
 ## OVERVIEW
 
-src 根下包含 app 外壳与核心子系统：i18n、下载/自更新、Figma 3.0 主题调色板与动态动效、SVG 图标缓存、硬件遥测、KV 估算、网络/地理、快捷方式、调试工具、编译环境检测/源码克隆。面板与视图壳层见 `ui/`，进程见 `engine/`，配置见 `config/`。
+src 根下包含应用外壳与核心子系统：Caldera 进程/配置/领域层、编译与打包、环境检测、模型下载、自更新、主题与动效、图标、遥测、网络/区域、快捷方式。面板与壳层见 `ui/`，服务进程见 `engine/`，配置见 `config/`，Caldera 领域模型见 `caldera/`。
 
 ## STRUCTURE
 
-- main.rs: 入口（`windows_subsystem = "windows"` 无控制台）：init_logger（FileLogger/NoOpLogger 由配置 `log_to_file` 决定）、`--updater-switch <pid>` waiter 分支、`--minimized` 检测、纯 `eframe::NativeOptions` + 无边框透明 `1301x830`（最小 `1120x720`）窗口、`theme::install_fonts`、`load_window_icon`
-- app.rs: `LlamaLauncherApp`（`settings`/`settings_manager`/`server_manager`/`rpc_manager`/`downloader`/`updater`/`env_check`/`clone_handle`/`build_handle`/`telemetry`/`shell`/`icons`）+ 垂直过渡动效（启动页 ⇄ 工作台）+ `default_start_view` 路由 + DWM 标题栏同步 + 350ms 节流实时保存 + 开机自启（HKCU Run）+ 浏览器打开
-- telemetry.rs: 轻量级后台硬件监控模块（`TelemetryHandle` / `TelemetrySnapshot`，1.5s 周期；Windows `GetSystemTimes` + `GlobalMemoryStatusEx` + 节流 `nvidia-smi` + ADLX(`adlx-lite`) AMD GPU 采集，`merge_gpu_stats` 合并多源；Linux `/proc` + `/sys/class/drm/card*`（仅整卡节点）+ `nvidia-smi`，同样经 `merge_gpu_stats` 多卡合并；仅工作台可见且未最小化时活跃）
-- motion.rs: 纯动画原语（临界阻尼弹簧 `anim_spring`、三次贝塞尔 `CubicBezier::EASE`、`lerp`、`lerp_color`、`scale_rect_about_center`）
-- icons.rs: 零字体依赖 SVG 路径光栅与矢量图标（`IconCache`、`Frame 17.svg` 品牌徽章、侧边栏图标、搜索、复制/粘贴、三角形、警告标志等）
-- theme.rs: Dark/Light 双套 `Palette::from_config`、`AccentTheme`（6 套主题色）、`parse_hex` / `accent_color`、`install_fonts`、`apply_theme`、`paint_vertical_gradient`
-- build.rs: `CloneHandle` + `BuildLog` + Caldera CMake 参数与命令拼接（依据根目录 `cmake-options.md`：固定 `-DBASALT_BACKEND=HIP`、`BASALT_MODELS`、`BASALT_HIP_ARCHES`、`CMAKE_C_COMPILER`+`CMAKE_CXX_COMPILER`，开关仅 `BUILD_TESTING` / `BASALT_BUILD_BENCH` / `WERROR`；不提供 CUDA 专属选项）+ 预览/构建执行（含 `kill_tree` 整树终止）
-- env_check.rs: `EnvCheckHandle` + 编译环境探测（依据根目录 `build-environment.md`：CPU AVX2、CMake ≥3.24、Ninja、Clang/Clang++；Windows MSVC / Windows SDK rc.exe / VS 开发者环境 INCLUDE+LIB；Linux GCC ≥13；可选 ROCm/HIP、Git、Python ≥3.12；版本过低为 `Probe::Outdated`；不探测 CUDA 工具包）
-- i18n.rs: `Key` enum + `Language(Zh/En)` + `t()`（含 `V3*` 启动/全局搜索/预设/冲突弹窗键）
-- downloader.rs: `DownloadHandle` + `DownloadVariant` + `DownloadState`（官方/镜像/Lemonade/TurboQuant 分支与运行时库下载）
-- updater.rs: `UpdaterHandle` + `UpdateState` + 自替换安装器
-- kv_cache.rs: `GgufInfo` + `calc_kv_cache_space` / `calc_max_context` / `calc_and_format`
-- geo.rs: `should_use_mirror_first()` 地理位置与镜像源优先级
-- net_proxy.rs: `build_agent()` 共享 ureq HTTP 客户端构造
-- shortcut.rs: 跨平台桌面快捷方式与 `.desktop` 集成
-- spacing_debugger.rs: `SpacingDebugger` 调试覆盖层
+- main.rs: 入口（`windows_subsystem = "windows"`）：`init_logger`（按配置 `log_to_file` 选 FileLogger 写 `caldera_launcher_<ts>.log` 或 NoOp）、`--updater-switch <pid> <exe_path>` waiter、`cleanup_leftovers_on_startup`、`--check` 无界面自检、`--minimized`、无边框透明 `1301x830`（最小 `1120x720`）窗口、`theme::install_fonts`、`load_window_icon`
+- app.rs: `CalderaApp`（`settings`/`settings_manager`/`manager`/`runtime`/`env_check`/`clone_handle`/`build_handle`/`package_handle`/`updater`/`telemetry`/`shell`/`lang`/`icons`）+ 启动初始化、`logic()` 每帧同步（服务 tick、主题 1.5s 检测、环境检测/编译日志落盘、自动启动预设、更新重启、配置变更即保存）+ `Drop` 清理
+- build.rs: `CloneHandle`（git clone/fetch/checkout 到程序同级 `caldera-source-code/`）+ `BuildHandle`（CMake 配置/构建，`kill_tree` 终止）+ `BuildLog`（环形缓冲，供编译日志页）+ CMake 选项清单 `CMAKE_OPTIONS` 与命令拼接（依据 `doc/cmake-options.md`，固定 HIP 后端）
+- package.rs: `PackageHandle`：把 `bin/` 与便携 Python 3.12（embeddable + wheels）打包为 `dist/caldera-<tag>-windows-x64-hip.zip`；仅 wheel 收集调用本机 Python/pip
+- env_check.rs: `EnvCheckHandle` + 编译环境探测（依据 `doc/build-environment.md`：CPU AVX2、CMake ≥3.24、Ninja、Clang；Windows MSVC/SDK/VS env；Linux GCC ≥13；ROCm/Git/Python 为必需；版本过低为 `Probe::Outdated`）+ `EnvCheckEntry` 落盘 / `normalize_required_entries` / `all_required_found_entries`
+- model_download.rs: `ModelDownloadHandle`：HuggingFace / hf-mirror 模型列表与 `.basalt` 文件下载，`.part` 断点续传
+- updater.rs: `UpdaterHandle`（check/install/snapshot/request_cancel）+ `run_updater_waiter` / `cleanup_leftovers_on_startup`：从 `yihuishou/Caldera-launcher` Releases 下载并自替换重启
+- geo.rs: `should_use_mirror_first()`：按系统区域决定是否优先 gh-proxy 镜像（仅 updater 使用）
+- net_proxy.rs: `build_agent()`：共享 ureq Agent（30s 连接超时、Windows 系统代理、UA `caldera-launcher`）；`USER_AGENT` / `ERR_NETWORK` / `CHUNK_SIZE`
+- shortcut.rs: `create_desktop_shortcut()`（Windows `.lnk` / Linux `.desktop`）、`ensure_linux_integration()` Linux 迁移与 autostart 自愈
+- telemetry.rs: `TelemetryHandle` / `TelemetrySnapshot`：1.5s 后台采样 CPU/RAM/GPU/VRAM（Win32、`nvidia-smi`、ADLX；Linux `/proc` + `/sys/class/drm`）；窗口最小化时停采
+- theme.rs: `Palette::from_config`、`AccentTheme`（6 套强调色）、`parse_hex` / `accent_color`、`install_fonts`（内嵌 Noto Sans SC）、`apply_theme`、`paint_vertical_gradient`、布局常量（`DESIGN_W/H` 等）
+- motion.rs: `anim_spring`（解析阻尼弹簧，egui temp data 存储）、`SpringState`、`lerp` / `lerp_color` / `scale_rect_about_center`
+- icons.rs: SVG 路径光栅与矢量图标（`IconCache`、火山徽章 `paint_mascot_badge`、导航图标、`paint_chevron` 等）
+- i18n.rs: `Key` enum + `Language(Zh/En)` + `t()`；当前仅保留编译/打包、环境检测、MCP 面板与复制按钮等实际使用的键；其它页面使用 `ui::common::tr(zh, en)`
 
 ## CONVENTIONS
 
-- 已彻底移除 `fluent-egui` 与 `iconflow` 外部依赖；字体仅通过 `theme::install_fonts` 静态嵌入一次 `assets/NotoSansSC-Regular.ttf`。
-- 后台任务 `Handle` 模式（`downloader`/`updater`/`env_check`/`clone`/`build`/`telemetry`）：`Arc<AtomicBool>` 取消 + `Arc<Mutex<Status>>` + `JoinHandle`，`Drop` 时请求停止。
-- 网络请求一律经 `net_proxy::build_agent()`；子进程一律由 `engine`/`downloader`/`updater`/`build`/`gguf_tools`/`telemetry`/设备探测管理。
+- 字体仅通过 `theme::install_fonts` 静态嵌入一次 `assets/NotoSansSC-Regular.ttf`；无 fluent-egui / iconflow 依赖。
+- 后台任务统一 Handle 模式（`env_check` / `clone` / `build` / `package` / `model_download` / `updater` / `telemetry`）：`Arc<AtomicBool>` 取消 + `Arc<Mutex<Status>>` + worker 线程，UI 每帧 `snapshot()`。
+- 网络请求统一经 `net_proxy::build_agent()`；子进程统一经 `ServerManager`、`build`、`package`、`telemetry` 或 `caldera::runtime::configure_command`（隐藏控制台窗口）。
 - 新增顶层模块必须在 `main.rs` 注册 `pub mod`。
+- 错误统一 `Result<T, String>`；后台任务错误信息记录原因，UI 层负责本地化前缀。
 
-## ANTI-PATTERNS (THIS PROJECT)
+## ANTI-PATTERNS
 
-- 在 `app.rs` / `ui/` 中绕过 `engine` 直接 spawn llama-server / rpc-server 进程
-- 引入额外大体积 UI 图标字体导致内存暴涨（目标稳态工作集 `<= 90 MB`）
+- 在 `app.rs` / `ui/` 中绕过 `engine::server::ServerManager` 直接 spawn `basalt serve`
 - 绕过 `net_proxy::build_agent()` 自建 HTTP client
+- 引入额外大体积 UI 图标字体导致内存暴涨
+- 在 `src/i18n.rs` 新增无人引用的键（页面文案优先用 `tr(zh, en)`）

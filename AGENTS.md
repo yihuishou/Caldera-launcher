@@ -1,144 +1,123 @@
-# LLama Launcher — Root
+# Caldera Launcher — Root
 
-**Generated:** 2026-10-17
-**Commit:** e807046
+**Updated:** 2026-12-31
 **Branch:** main
 
 ## OVERVIEW
 
-llama.cpp 桌面启动器。Rust + eframe/egui 0.35 + fluent-egui（WinUI 3）GUI，管理 llama-server 与 ggml-rpc-server 进程、预设系统、llama.cpp 下载与应用自更新、Windows 开机自启与桌面快捷方式。单 binary，无 Cargo workspace。
+Caldera（`basalt serve`）桌面启动器。Rust + eframe/egui 0.38 纯 egui 自绘（Figma 3.0 风格工作台），管理 `basalt serve` 进程（`/health` 状态机）、`.basalt` 模型与 HuggingFace 下载、参数注册表与预设、Caldera 源码克隆 / CMake（HIP）编译 / 内嵌 Python 打包、应用自更新（GitHub Releases）与桌面快捷方式。单 binary，无 Cargo workspace。
 
 ## STRUCTURE
 
 ```
 root/
-├── Cargo.toml              # 单 binary v0.2.2 → llama_cpp_launcher(.exe)
+├── Cargo.toml              # 单 binary v0.1.1 → caldera_launcher(.exe)
 ├── build.rs                # winres 图标/版本信息（Windows，主动定位 rc.exe，失败仅告警）+ 图标复制（Linux）
-├── assets/                 # llama.ico（窗口/exe 图标）、NotoSansSC-Regular.ttf（内嵌 CJK 回退）
-├── doc/                    # server / rpc 参数参考 txt（v0.6.0）
-├── .github/workflows/release.yml  # tag v* → win x64/arm64 + linux x64/aarch64 → GitHub Release
-├── src/main.rs             # 入口: logger / --updater-switch / --minimized / native_options / 字体
-├── src/app.rs              # LlamaLauncherApp: 路由/菜单/DWM-Mica/开机自启
-├── src/build.rs            # 后台 git clone Caldera 源码（https://github.com/yassinsolim/caldera）→ 程序同级 caldera-source-code/；CMake 参数与命令拼接（cmake-options.md：固定 HIP 后端 / MODELS / HIP_ARCHES 与 HIP 通用开关）
-├── src/env_check.rs        # 编译环境检测（build-environment.md：CPU AVX2/CMake≥3.24/Ninja/Clang；Win MSVC/SDK/VS env；Linux GCC；ROCm/Git/Python 可选；不探测 CUDA）
-├── src/config/             # AppSettings/Preset/GpuLayersMode + 读写
-├── src/engine/             # server/rpc-server 进程管理 + 日志聚合
-├── src/ui/                 # 13 个 egui 面板 + widgets/helper
-├── src/i18n.rs             # i18n::t(Key, lang)，zh/en key→文案映射
-├── src/downloader.rs       # llama.cpp 下载器（官方/镜像/nightly，变体选择）
-├── src/updater.rs          # 应用自更新（Windows 热更新 + waiter 进程）
-├── src/theme.rs            # Fluent3 主题，accent color
-├── src/kv_cache.rs         # GGUF 解析 + KV 缓存/最大上下文估算
-├── src/geo.rs              # 地理位置检测（镜像源优先级）
-├── src/net_proxy.rs        # ureq Agent（连接超时 + 系统代理）
-├── src/spacing_debugger.rs # UI 间距调试工具
-└── src/shortcut.rs         # 快捷方式创建（.lnk/.desktop）+ Linux 集成自愈
+├── caldera-launcher.png    # 窗口图标（main.rs include_bytes!）
+├── assets/                 # caldera.ico（exe 资源图标）、NotoSansSC-Regular.ttf（内嵌 CJK 字体）
+├── doc/                    # build-environment.md / cmake-options.md / parameter-summary.md / parameter.txt
+├── .github/workflows/release.yml  # tag v* → Windows x64/arm64 → GitHub Release（Linux job 已注释）
+└── src/
+    ├── main.rs             # 入口: logger / --updater-switch / --check / --minimized / viewport / 字体
+    ├── app.rs              # CalderaApp: 启动流程、状态同步、自动保存、Drop 清理
+    ├── build.rs            # CloneHandle / BuildHandle / BuildLog：git 源码获取 + CMake 配置/构建
+    ├── package.rs          # PackageHandle：内嵌便携 Python + wheels 打包为 zip
+    ├── env_check.rs        # EnvCheckHandle：编译环境探测（按 doc/build-environment.md）
+    ├── model_download.rs   # ModelDownloadHandle：HuggingFace / hf-mirror 模型列表与断点续传下载
+    ├── updater.rs          # UpdaterHandle + --updater-switch 等待者：GitHub Releases 自更新
+    ├── geo.rs              # should_use_mirror_first()：区域 → 镜像源优先级
+    ├── net_proxy.rs        # build_agent()：ureq Agent（连接超时 + 系统代理 + UA）
+    ├── shortcut.rs         # 桌面快捷方式（.lnk/.desktop）、Linux 集成自愈
+    ├── telemetry.rs        # TelemetryHandle：CPU/RAM/GPU/VRAM 采样（Win32 / ADLX / nvidia-smi；Linux /proc）
+    ├── theme.rs            # Palette / AccentTheme / 字体安装 / apply_theme / 渐变绘制
+    ├── motion.rs           # anim_spring / lerp / lerp_color / scale_rect_about_center
+    ├── icons.rs            # SVG 路径光栅 + 矢量图标（IconCache / 火山徽章 / 侧栏与导航图标）
+    ├── i18n.rs             # Key + Language(Zh/En) + t()（编译 / 环境检测 / MCP 面板使用）
+    ├── caldera/            # Caldera 领域层：params（注册表/校验/argv）、command（启动命令）、health、runtime
+    ├── config/             # AppSettings / Preset / SettingsManager
+    ├── engine/             # ServerManager：basalt serve 生命周期 + 日志 + /health
+    └── ui/                 # 工作台壳层 + 页面 + widgets（见 src/ui/AGENTS.md）
 ```
 
 ## WHERE TO LOOK
 
-| Task                             | Location               | Notes                              |
-|----------------------------------|------------------------|------------------------------------|
-| src 根散模块（app/i18n/downloader/updater/theme 等） | src/AGENTS.md | Handle 模式、字体三阶段、入口流程 |
-| UI面板/标签行为                        | src/ui/AGENTS.md       | 路由由 app.rs 控制，面板仅渲染                |
-| Server/RPC生命周期、日志                | src/engine/AGENTS.md   | 状态机 + 进程管理 + log聚合                 |
-| AppSettings/Preset/GpuLayersMode | src/config/settings.rs | 配置结构体 + Defaults + 读写              |
-| i18n键映射 (zh/en)                  | src/i18n.rs            | Key enum + t() 函数，所有 UI 文本入口       |
-| 快捷方式（.lnk/.desktop）与 Linux 自愈    | src/shortcut.rs        | shortcuts-rs + .desktop 重写         |
-| App结构、菜单与标签路由                    | src/app.rs             | LlamaLauncherApp::ui, tab_selected |
-| llama.cpp 下载                      | src/downloader.rs      | 官方/镜像源，变体选择，进度跟踪             |
-| 应用自更新                          | src/updater.rs         | Windows 热更新，版本检查，waiter 进程    |
-| 主题系统                           | src/theme.rs           | Fluent3 主题，accent color，深色/浅色     |
-| KV缓存计算                         | src/kv_cache.rs        | GGUF 元数据解析，空间估算               |
-| server 参数参考                    | doc/*.txt              | 三种 server 的参数清单                  |
+| Task | Location | Notes |
+|---|---|---|
+| src 根散模块（app/build/package/updater 等） | src/AGENTS.md | Handle 模式、入口流程、主题/图标 |
+| UI 页面、壳层与控件 | src/ui/AGENTS.md | `draw_workbench` 按 `NavPage` 分发 |
+| `basalt serve` 生命周期、日志 | src/engine/AGENTS.md | `ServerManager` 状态机 + `/health` |
+| AppSettings / Preset / 读写 | src/config/AGENTS.md | `caldera_launcher_settings.json` |
+| 参数注册表 / 校验 / argv | src/caldera/params.rs | `SPECS` / `GROUPS` / `build_param_args` / `validate` |
+| 启动命令组装与脱敏预览 | src/caldera/command.rs | `build_serve_args` / `display_command` |
+| `/health` 字段解析 | src/caldera/health.rs | `loaded` / `loading` / `percent` / `swap` |
+| 根目录/版本/flag/设备探测 | src/caldera/runtime.rs | `auto_detect` / `probe` |
+| 自更新 | src/updater.rs | 仓库 `yihuishou/Caldera-launcher` Releases |
+| 模型下载 | src/model_download.rs | 支持官方源与 hf-mirror，`.part` 断点续传 |
+| 编译环境检测 | src/env_check.rs | 依据 `doc/build-environment.md` |
+| CMake 选项与命令 | src/build.rs + src/ui/build_panel.rs | 依据 `doc/cmake-options.md` |
+| 打包 | src/package.rs | 由编译面板触发 |
+| 桌面快捷方式 | src/shortcut.rs | 设置页「启动器」卡片调用 |
+| 参数参考文档 | doc/parameter-summary.md / doc/parameter.txt | 以 `basalt serve` 实际参数为准 |
 
 ## CODE MAP (核心符号)
 
-| Symbol | Type | Location | Refs | Role |
-|--------|------|----------|------|------|
-| main | fn | main.rs:122 | - | eframe 入口：logger/--updater-switch/--minimized/native_options |
-| load_cjk_font / load_icon_fonts | fn | main.rs:220/191 | 1 | Noto Sans SC 内嵌回退（Proportional+Monospace 尾部）+ iconflow 字体 |
-| LlamaLauncherApp | struct+impl | app.rs:30 | 1 | App 根：settings/server/rpc/downloader/updater/tab/lang/字体三阶段 |
-| enable/disable_auto_start | fn | app.rs:942/983 | 1 | Windows 注册表开机自启（HKCU Run） |
-| AppSettings | struct | config/settings.rs:2113 | 全局 | 全部配置字段；*_actual() 处理 k→值 |
-| Preset | struct | config/settings.rs | - | from_settings/apply_to |
-| GpuLayersMode | enum | config/settings.rs | - | Auto/All/Manual + 双格式 Visitor |
-| SettingsManager | struct | config/settings.rs:3266 | 7 | load/save + auto_detect_server_path/rpc |
-| ServerManager | struct+impl | engine/server.rs:50 | 11 | llama-server 生命周期、日志、is_listening、progress |
-| RpcManager | struct+impl | engine/rpc.rs:38 | 5 | rpc-server 生命周期（与 server 同模式） |
-| ErrorInfo | enum | engine/mod.rs:12 | - | 存 i18n 键（Key/WithDetail），status_text(lang) 渲染时解析 |
-| parse_tags | fn | ui/model_panel.rs | 1 | 文件名→9色彩色标签 |
-| DownloadHandle | struct | downloader.rs:393 | 2 | 后台下载（snapshot/request_cancel） |
-| UpdaterHandle | struct | updater.rs:183 | 1 | 自更新句柄（check/install/snapshot） |
-| run_updater_waiter | fn | updater.rs:644 | 1 | --updater-switch 等待进程：等旧进程退出后换入新版本 |
-| apply_theme / accent_color | fn | theme.rs:39/19 | 1 | Fluent3 主题应用 |
-| calc_kv_cache_space / calc_max_context / calc_and_format | fn | kv_cache.rs | 1 | KV 估算（Flash Attention 影响 coef 2.5/3.0） |
-| build_agent | fn | net_proxy.rs:31 | 2 | ureq Agent：30s 连接超时（无总超时）+ 系统代理 |
-| should_use_mirror_first | fn | geo.rs | 2 | 地理位置→镜像源优先级 |
-| SpacingDebugger | struct | spacing_debugger.rs:4 | 1 | debug_mode 间距可视化 |
-
-## 模型标签系统（9 色方案）
-
-`parse_tags()` 将文件名按 `-` 分段后匹配规则着色，渲染为圆角按钮：
-
-| 颜色        | RGB           | 分类               | 判定函数/关键词                                                    | 示例                 |
-|-----------|---------------|------------------|-------------------------------------------------------------|--------------------|
-| 🟣 紫色     | (180,120,255) | 参数量              | `is_param_size` — 含数字+以 b/m 结尾                              | `7b`, `335m`       |
-| 🟠 橙色     | (255,165,0)   | 量化类型             | `is_quantization` — q 后紧跟数字 / iq 后紧跟数字（排除 Qwen/QwQ）         | `q4_k_m`, `iq4_nl` |
-| ⚫ 灰色      | (160,160,160) | 版本号              | 纯数字/小数                                                      | `3.1`, `2`         |
-| 🟢 绿色     | (100,200,100) | 训练方法             | `is_training_method` — instruct/chat/sft/rlhf/dpo/orpo/grpo | `Instruct`         |
-| 🟡 黄色     | (255,215,0)   | 精度               | fp16/bf16/f32/fp8                                           | `FP16`             |
-| 🩷 粉色     | (255,100,130) | LoRA/Adapter     | lora/adapter/delta                                          | `LoRA`, `delta`    |
-| 🟤 棕色     | (205,133,63)  | 上下文长度            | `is_context_length` — 以 k 结尾+含数字 / long / 128/64/32         | `128k`, `c4k`      |
-| 🩵 青色     | (0,210,210)   | 架构类型             | mamba/rwkv/hyena/decoder                                    | `RWKV`, `mamba`    |
-| 🔵 蓝色     | (100,150,255) | 模型名称             | 兜底（不匹配以上任何规则）                                               | `Qwen`, `Llama`    |
+| Symbol | Location | Role |
+|---|---|---|
+| main | src/main.rs | logger、`--updater-switch`、`--check`、`--minimized`、无边框透明窗口、字体安装 |
+| CalderaApp | src/app.rs | 应用根：settings / manager / env_check / clone / build / package / updater / telemetry / shell |
+| ServerManager | src/engine/server.rs | `basalt serve` 启停、日志缓冲、`/health` 状态机 |
+| AppSettings / Preset | src/config/settings.rs | 全局配置（47 字段）/ 预设（15 字段）；`normalized_start_view()` |
+| SettingsManager | src/config/settings.rs | exe 同目录 `caldera_launcher_settings.json` load/save |
+| EnvCheckHandle | src/env_check.rs | 环境检测后台任务 |
+| CloneHandle / BuildHandle | src/build.rs | 源码 clone/update、CMake 构建（含进程树终止） |
+| PackageHandle | src/package.rs | 内嵌 Python 打包 |
+| ModelDownloadHandle | src/model_download.rs | 模型下载后台任务 |
+| UpdaterHandle / run_updater_waiter | src/updater.rs | 检查/下载/替换自身 + `--updater-switch` 等待者 |
+| create_desktop_shortcut | src/shortcut.rs | Windows `.lnk` / Linux `.desktop` 创建 |
+| draw_workbench | src/ui/workbench.rs | 工作台壳层与页面路由（`NavPage`） |
+| build_agent | src/net_proxy.rs | 共享 ureq Agent：30s 连接超时 + 系统代理 |
 
 ## 启动流程 (高层)
 
-1. main: init_logger（读配置 log_to_file → FileLogger 写 llama_launcher_<ts>.log，否则 NoOpLogger）。
-2. main: `--updater-switch <pid>` → run_updater_waiter() 立即退出（自更新等待者，无 UI）；cleanup_leftovers_on_startup() 清 exe.old。
-3. main: fluent_egui::winui::native_options（app_id com.yihuishou.llama_cpp_launcher、透明窗口）；Mica backdrop（首帧 Light，App 首帧 sync 实际主题）。
-4. LlamaLauncherApp::new: 系统语言→zh/en；读取 llama_cpp_launcher_settings.json；auto_start_preset_name → 应用预设；apply_theme；字体三阶段（winui_installed → icon_fonts_loaded → icon_fonts_ready，set_fonts 下一帧边界才生效）。
-5. update(): tab_selected(i18n key) → 路由到对应面板；`--minimized` 启动时最小化到任务栏。
-6. Drop → stop server/RPC + request_cancel 下载/更新 + save settings。
-
-## Windows特有功能 (高层)
-
-- 开机自启: HKCU Run，带 --minimized。
-- DWM: DwmSetWindowAttribute 标题栏色/沉浸暗色；透明窗口 clear_color(0,0,0,0) 透出 Mica。
-- 自更新: 下载到 update/ → 旧进程退出 → waiter 进程（OpenProcess 等待）换名正式版。
-- 桌面快捷方式: shortcuts-rs，locale-aware 名称；打开浏览器: ShellExecuteW。
+1. `main`：`init_logger()` 读取 exe 同目录配置的 `log_to_file`，决定写 `caldera_launcher_<ts>.log` 还是 NoOp。
+2. `--updater-switch <pid> <exe_path>` → `run_updater_waiter()` 无 UI 等待旧进程退出后换入新版本并退出；否则 `cleanup_leftovers_on_startup()` 清理残留。
+3. `--check`：无界面打印运行时摘要、将生成的启动命令与参数校验问题后退出（供脚本/排障）。
+4. eframe 启动：`app_id = com.yihuishou.caldera_launcher`，无边框透明窗口 `1301x830`（最小 `1120x720`），`theme::install_fonts()` 内嵌 Noto Sans SC，创建 `CalderaApp`。
+5. `CalderaApp::new`：读配置 → 校正环境检测必需项 → 自动定位 Caldera 根目录 → 语言（配置优先，其次系统区域）→ 若 `auto_start_preset_name` 命中则应用预设 → 应用主题 / 日志开关 / 启动 Linux 集成自愈 → 回显上次编译日志 → 规范化 `default_start_view` 并选初始 `NavPage`（launch / server）→ 初始化 `ShellState` 与各 Handle。
+6. `logic()`：`ServerManager::tick()` 探测进程与 `/health`；`auto` 主题 1.5s 节流检测；同步环境检测与编译日志路径；自动启动预设触发首帧启动并跳到启动页；更新进入 `Installing` 时保存配置并关闭窗口交给等待者；配置序列化结果变化即写盘。
+7. `Drop`：停止服务、取消各后台 Handle、保存配置。
 
 ## 全局约束
 
-- 单 binary，Windows 优先（Linux 次之：X11 + aarch64 交叉编译）。
-- 进程管理: std::process::Child + Arc<Mutex<>> + Drop 自动停止。
-- 后台任务（下载/自更新）统一 Handle 模式: Arc<AtomicBool> cancel + Arc<Mutex<Status>> + worker 线程，UI 每帧 snapshot()。
-- 日志: BufReader → VecDeque<LogEntry>（server/rpc 各自独立），MAX_LOG_LINES=10_000。
-- i18n: 所有 UI 文本经 i18n::t(Key, lang)；ErrorInfo 存键、渲染时解析（语言切换实时生效）；后台线程错误串为英文，UI 层拼 i18n 前缀。
-- egui 0.35 + fluent-egui 0.1.1 + iconflow 2.1；Result<T, String> + map_err。
+- 单 binary；Windows 为主（Linux 保留可编译：Wayland feature、`.desktop` 集成与解压自更新）。
+- 进程管理：`std::process::Child` + `Arc<Mutex<..>>` + `Drop` 自动停止；`basalt serve` 仅由 `ServerManager` 启动。
+- 后台任务统一 Handle 模式：`Arc<AtomicBool>` 取消 + `Arc<Mutex<Status>>` + worker 线程，UI 每帧 `snapshot()`。
+- 网络请求统一走 `net_proxy::build_agent()`（连接超时 30s、不设总超时；Windows 读取系统代理）；镜像回退由 `geo::should_use_mirror_first()` 决定。
+- i18n：编译 / 环境检测 / MCP 面板走 `i18n::Key` + `i18n::t()`；其余页面多为内联 `tr(zh, en)`。后台日志/错误串为英文，UI 层拼本地化前缀。
+- 参数默认不下发：`caldera_params` 为稀疏 map，只保存用户显式设置项（见 `caldera/params.rs`）。
 
-## ANTI-PATTERNS (THIS PROJECT)
+## ANTI-PATTERNS
 
-- 在 UI 面板中直接启动/停止进程（必须走 engine）。
-- 绕过 i18n::t() 硬编码中文/英文到 UI 代码。
-- main.rs / app.rs 中写死启动参数而不经过 AppSettings/Preset。
-- 首帧前访问 ctx.fonts()/set_fonts（字体表未初始化 → panic）。
-- 自创 ureq client（必须用 net_proxy::build_agent()）。
-- 把 ErrorInfo 存成已解析文本（语言写死，破坏切换实时生效）。
+- 在 UI / app 中直接 spawn `basalt serve`（必须经 `ServerManager`）。
+- 绕过 `net_proxy::build_agent()` 自建 HTTP client。
+- 在 UI 或 engine 中硬编码默认值而不经过 `AppSettings/Preset`。
+- 在 UI 主线程执行阻塞式网络/构建/探测。
+- 引入额外图标字体导致内存上涨（CJK 仅内嵌 `assets/NotoSansSC-Regular.ttf`）。
+- 新增顶层模块未在 `main.rs` 注册 `pub mod`。
 
 ## COMMANDS
 
 ```
-cargo build --release → target/release/llama_cpp_launcher.exe（同级 llama_cpp_launcher_settings.json）
-cargo test            # 9 个内联 #[cfg(test)] 模块，主集群 config/settings.rs:3413-
-cargo fmt / cargo clippy
-Release: git tag v0.x.y → release.yml 四架构（win x64/arm64、linux x64/aarch64）→ GitHub Release
-本地运行参数: --minimized（最小化启动）、--updater-switch <pid>（waiter 进程，无 UI）
+cargo build --release   # → target/release/caldera_launcher.exe（配置读写 exe 同目录）
+cargo test --offline    # 内联 #[cfg(test)] 测试
+cargo run -- --check    # 无界面输出运行时摘要 / 启动命令 / 参数校验
+cargo run -- --minimized
+Release: git tag v* → .github/workflows/release.yml（Windows x64 + arm64）→ GitHub Release
 ```
 
 ## NOTES
 
-- start-iq3.ps1（根目录未跟踪）是本地调试脚本，非项目一部分。
-- llama.cpp 的 --mlock/--no-mmap 已被 --load-mode 取代，build_launch_command 不再拼接（engine/server.rs:658）。
-- CJK 字体仅内嵌 assets/NotoSansSC-Regular.ttf（include_bytes!），不依赖系统字体。
+- `doc/` 在仓库根目录，不在 `src/`；`docs/`（上游 Caldera 文档）仅作为外部参考。
+- MCP 面板（`src/ui/mcp_panel.rs`）目前只保存配置，尚未注入 `basalt serve` 启动参数。
+- 自更新资产名与发布工作流一致：`caldera_launcher_v*.exe` / `caldera_launcher_v*_arm64.exe`（Linux 支持 `_linux_{arch}.tar.gz`）。
+- 旧 llama.cpp 配置中的多余字段在反序列化时自动忽略（无 `deny_unknown_fields`）。
