@@ -1,11 +1,12 @@
 //! 软件自更新模块（单文件 exe 绿色版）
 //!
 //! 流程：
-//! 1. check()：GET GitHub latest release API（yihuishou/llama.cpp-launcher），
+//! 1. check()：GET GitHub latest release API（yihuishou/Caldera-launcher），
 //!    比对 tag_name 与当前编译版本（CARGO_PKG_VERSION）；
-//! 2. 有新版本时 UI 切换为「安装更新」，install() 后台线程流式下载新 exe
-//!    （写入 exe 同目录 update/ 子目录，带进度 + 取消；Linux 资产为压缩包，
-//!    下载后解压出二进制）；
+//! 2. 有新版本时 UI 切换为「下载并安装」，install() 后台线程流式下载新 exe
+//!    （写入 exe 同目录 update/ 子目录，带进度 + 取消；资产名为
+//!    `caldera_launcher_v*.exe` / `caldera_launcher_v*_arm64.exe`，Linux 为
+//!    `caldera_launcher_v*_linux_{arch}.tar.gz` 压缩包，下载后解压出二进制）；
 //! 3. 下载完成 → 自等待者方案（见"自替换"段）：
 //!    - 旧版本 spawn 自身（--updater-switch <pid> <exe_path>）作为无 UI 等待者；
 //!    - Windows：旧 exe 改名为 exe.old 腾出正式名（运行中的 exe 允许改名），
@@ -33,28 +34,18 @@ use serde::Deserialize;
 
 use crate::net_proxy as net;
 
+/// 更新源仓库 Releases 页面（设置页「打开发布页」使用）
+pub const RELEASES_URL: &str = "https://github.com/yihuishou/Caldera-launcher/releases";
 /// 上游仓库 latest release API（直连，官方）
 const API_OFFICIAL: &str =
-    "https://api.github.com/repos/yihuishou/llama.cpp-launcher/releases/latest";
+    "https://api.github.com/repos/yihuishou/Caldera-launcher/releases/latest";
 /// API 镜像基址（gh-proxy 前缀，官方超时/失败时自动回退）
 const API_MIRROR: &str =
-    "https://gh-proxy.com/https://api.github.com/repos/yihuishou/llama.cpp-launcher/releases/latest";
+    "https://gh-proxy.com/https://api.github.com/repos/yihuishou/Caldera-launcher/releases/latest";
 /// 资产下载镜像前缀（官方 URL 直接使用 asset.browser_download_url）
 const DOWNLOAD_MIRROR: &str = "https://gh-proxy.com/https://github.com";
 /// 全部源失败时 UI 展示的固定错误消息（网络层；统一入口见 net::ERR_NETWORK）
 pub use crate::net_proxy::ERR_NETWORK;
-
-/// 获取当前 CPU 架构标识（用于匹配 Linux 资产）
-fn get_arch() -> &'static str {
-    if cfg!(target_arch = "aarch64") {
-        "aarch64"
-    } else if cfg!(target_arch = "x86_64") {
-        "x86_64"
-    } else {
-        // 兜底：未知架构返回空字符串，后续匹配会失败
-        ""
-    }
-}
 
 /// 官方 + 镜像依次尝试；返回 Response body 字符串。
 /// 网络层（连接超时 + 系统代理 + UA）统一走 net::build_agent，
@@ -218,9 +209,15 @@ impl UpdaterHandle {
 
     /// 开始下载并安装：仅 Available 时启动（Downloading 时忽略）
     pub fn install(&self) {
-        let ready = matches!(self.status.lock().unwrap().state, UpdateState::Available(_));
-        if !ready {
-            return;
+        {
+            let mut st = self.status.lock().unwrap();
+            if !matches!(st.state, UpdateState::Available(_)) {
+                return;
+            }
+            // 立即切换为 Downloading，避免下载线程启动前按钮仍可重复点击
+            st.state = UpdateState::Downloading;
+            st.done = 0;
+            st.total = 0;
         }
         self.cancel.store(false, Ordering::SeqCst);
         self.spawn_worker(WorkerKind::Download);
@@ -283,34 +280,29 @@ fn fetch_release() -> Result<ReleaseInfo, String> {
     serde_json::from_str::<ReleaseInfo>(&body).map_err(|e| e.to_string())
 }
 
+/// 资产名是否匹配目标平台（与 `.github/workflows/release.yml` 的产物命名保持一致）：
+/// - Windows x64: `caldera_launcher_v*.exe`（排除 `_arm64`）
+/// - Windows arm64: `caldera_launcher_v*_arm64.exe`
+/// - Linux: `caldera_launcher_v*_linux_{x86_64|aarch64}.tar.gz`
+fn asset_matches(name: &str, is_linux: bool, is_arm64: bool) -> bool {
+    if !name.starts_with("caldera_launcher_v") {
+        return false;
+    }
+    if is_linux {
+        let arch = if is_arm64 { "aarch64" } else { "x86_64" };
+        name.contains("_linux_") && name.contains(arch) && name.ends_with(".tar.gz")
+    } else if is_arm64 {
+        name.contains("_arm64") && name.ends_with(".exe")
+    } else {
+        name.ends_with(".exe") && !name.contains("_arm64")
+    }
+}
+
 /// 匹配当前平台的 launcher 资产
-/// - Windows x64: llama_cpp_launcher_v*.exe
-/// - Windows arm64: llama_cpp_launcher_v*_arm64.exe
-/// - Linux: llama_cpp_launcher_v*_linux_{arch}.tar.gz
 fn pick_launcher_asset(assets: &[ReleaseAsset]) -> Option<&ReleaseAsset> {
     let is_linux = cfg!(target_os = "linux");
     let is_arm64 = cfg!(target_arch = "aarch64");
-
-    assets.iter().find(|a| {
-        if is_linux {
-            // Linux: 匹配 llama_cpp_launcher_v*_linux_{arch}.tar.gz
-            let arch = get_arch();
-            a.name.starts_with("llama_cpp_launcher_v")
-                && a.name.contains("_linux_")
-                && a.name.contains(arch)
-                && a.name.ends_with(".tar.gz")
-        } else if is_arm64 {
-            // Windows arm64: 匹配 llama_cpp_launcher_v*_arm64.exe
-            a.name.starts_with("llama_cpp_launcher_v")
-                && a.name.contains("_arm64")
-                && a.name.ends_with(".exe")
-        } else {
-            // Windows x64: 匹配 llama_cpp_launcher_v*.exe（排除 _arm64）
-            a.name.starts_with("llama_cpp_launcher_v")
-                && a.name.ends_with(".exe")
-                && !a.name.contains("_arm64")
-        }
-    })
+    assets.iter().find(|a| asset_matches(&a.name, is_linux, is_arm64))
 }
 
 /// 版本号比较："v0.1.20" vs "0.1.19" → 新版本存在（按点分数字比较）
@@ -405,9 +397,9 @@ fn run_download(cancel: &AtomicBool, status: &Arc<Mutex<UpdateStatus>>) -> Resul
 
     let is_linux = cfg!(target_os = "linux");
     let new_binary = if is_linux {
-        update_dir.join("llama_cpp_launcher_new")
+        update_dir.join("caldera_launcher_new")
     } else {
-        update_dir.join("llama_cpp_launcher_new.exe")
+        update_dir.join("caldera_launcher_new.exe")
     };
 
     // 3) 流式下载（partial + rename 原子落盘）；官方/镜像两源依次尝试
@@ -537,7 +529,7 @@ fn run_download(cancel: &AtomicBool, status: &Arc<Mutex<UpdateStatus>>) -> Resul
     Err(ERR_NETWORK.to_string()) // 官方 + 镜像均失败
 }
 
-/// 从 .tar.gz 解压出 launcher 二进制文件（解压后删除压缩包）
+/// 从 .tar.gz 解压出 Caldera 启动器二进制文件（解压后删除压缩包）
 fn extract_linux_binary(archive: &Path, dest_dir: &Path) -> Result<PathBuf, String> {
     let file = File::open(archive).map_err(|e| format!("open archive failed: {}", e))?;
     let decoder = flate2::bufread::GzDecoder::new(BufReader::new(file));
@@ -561,12 +553,12 @@ fn extract_linux_binary(archive: &Path, dest_dir: &Path) -> Result<PathBuf, Stri
         .find(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n == "llama_cpp_launcher" || n == "llama-cpp-launcher")
+                .is_some_and(|n| n == "caldera_launcher" || n == "caldera-launcher")
         })
         .or_else(|| {
             entries.iter().find(|p| {
                 p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                    (n.starts_with("llama_cpp_launcher") || n.starts_with("llama-cpp-launcher"))
+                    (n.starts_with("caldera_launcher") || n.starts_with("caldera-launcher"))
                         && !n.ends_with(".tar.gz")
                         && !n.ends_with(".partial")
                 })
@@ -730,5 +722,63 @@ pub fn cleanup_leftovers_on_startup() {
         if update_dir.is_dir() {
             let _ = std::fs::remove_dir_all(&update_dir);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asset_matches_windows_x64_only() {
+        assert!(asset_matches("caldera_launcher_v0.1.2.exe", false, false));
+        assert!(!asset_matches("caldera_launcher_v0.1.2_arm64.exe", false, false));
+        assert!(!asset_matches("llama_cpp_launcher_v0.1.2.exe", false, false));
+        assert!(!asset_matches("caldera_launcher_v0.1.2_linux_x86_64.tar.gz", false, false));
+    }
+
+    #[test]
+    fn asset_matches_windows_arm64_only() {
+        assert!(asset_matches("caldera_launcher_v0.1.2_arm64.exe", false, true));
+        assert!(!asset_matches("caldera_launcher_v0.1.2.exe", false, true));
+        assert!(!asset_matches(
+            "caldera_launcher_v0.1.2_linux_aarch64.tar.gz",
+            false,
+            true
+        ));
+    }
+
+    #[test]
+    fn asset_matches_linux_archives() {
+        assert!(asset_matches(
+            "caldera_launcher_v0.1.2_linux_x86_64.tar.gz",
+            true,
+            false
+        ));
+        assert!(asset_matches(
+            "caldera_launcher_v0.1.2_linux_aarch64.tar.gz",
+            true,
+            true
+        ));
+        assert!(!asset_matches(
+            "caldera_launcher_v0.1.2_linux_aarch64.tar.gz",
+            true,
+            false
+        ));
+        assert!(!asset_matches("caldera_launcher_v0.1.2.exe", true, false));
+        assert!(!asset_matches(
+            "caldera_launcher_v0.1.2_macos_arm64.app.zip",
+            true,
+            true
+        ));
+    }
+
+    #[test]
+    fn is_newer_compares_semver_like_tags() {
+        assert!(is_newer("v0.1.2", "0.1.1"));
+        assert!(is_newer("v0.2.0", "0.1.9"));
+        assert!(!is_newer("v0.1.1", "0.1.1"));
+        assert!(!is_newer("v0.1.0", "0.1.1"));
+        assert!(is_newer("v0.1.1.1", "0.1.1"));
     }
 }

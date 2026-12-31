@@ -108,7 +108,7 @@ cargo build --release
 
 🧭 **Notes & Known Limitations**
 
-- Online self-update is not configured yet (the old llama.cpp launcher repo feed does not apply); About & Updates only shows version info, while the local `--updater-switch` waiter path remains
+- Online self-update reads the latest release from GitHub Releases (`yihuishou/Caldera-launcher`), matches `caldera_launcher_v*.exe` (Windows x64 / `_arm64`), downloads it and swaps/restarts automatically; the release workflow currently publishes Windows artifacts only
 - The MCP page currently edits and persists `mcpServers` configuration but is not yet injected into `basalt serve` arguments
 - Single-model launch only (no `--config` multi-model generation)
 - Model download listings are fixed to HuggingFace author `florian862-art`'s Basalt models
@@ -191,7 +191,7 @@ src/
 ├── net_proxy.rs       # ureq Agent (connect timeout + system proxy) and User-Agent
 ├── geo.rs             # Geo location detection (mirror source priority)
 ├── shortcut.rs        # Desktop shortcuts (.lnk / .desktop) and Linux integration self-healing
-└── updater.rs         # Self-update module (old repo feed not wired; waiter process and leftover cleanup kept)
+└── updater.rs         # Self-update module (check/download GitHub Releases assets, self-replace & restart, waiter process, leftover cleanup)
 ```
 
 **Tech Stack:**

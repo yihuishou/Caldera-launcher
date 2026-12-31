@@ -333,6 +333,7 @@ pub struct WorkbenchContext<'a> {
     pub clone_handle: &'a CloneHandle,
     pub build_handle: &'a mut BuildHandle,
     pub package_handle: &'a PackageHandle,
+    pub updater: &'a crate::updater::UpdaterHandle,
     pub telemetry: &'a TelemetrySnapshot,
     pub lang: &'a mut Language,
     pub icons: &'a mut IconCache,
@@ -652,7 +653,15 @@ fn draw_active_page_content(
         }
         NavPage::Mcp => mcp_panel::render(ui, wc.settings, &*wc.lang, pal, card_w),
         NavPage::Settings => {
-            let out = settings_page::render(ui, pal, wc.settings, wc.runtime, card_w, zh);
+            let out = settings_page::render(
+                ui,
+                pal,
+                wc.settings,
+                wc.runtime,
+                wc.updater,
+                card_w,
+                zh,
+            );
             if out.refresh_runtime {
                 action.refresh_runtime = true;
             }

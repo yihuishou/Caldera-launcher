@@ -24,6 +24,7 @@ pub struct CalderaApp {
     clone_handle: CloneHandle,
     build_handle: BuildHandle,
     package_handle: PackageHandle,
+    updater: crate::updater::UpdaterHandle,
     telemetry: TelemetryHandle,
     icons: IconCache,
     auto_start_pending: bool,
@@ -34,6 +35,7 @@ pub struct CalderaApp {
     last_system_dark: Option<bool>,
     last_system_theme_check: f64,
     notified_srv_err: bool,
+    update_close_sent: bool,
 }
 
 impl CalderaApp {
@@ -143,6 +145,7 @@ impl CalderaApp {
             clone_handle,
             build_handle,
             package_handle,
+            updater: crate::updater::UpdaterHandle::new(),
             telemetry: TelemetryHandle::new(),
             icons: IconCache::default(),
             auto_start_pending,
@@ -153,6 +156,7 @@ impl CalderaApp {
             last_system_dark,
             last_system_theme_check: 0.0,
             notified_srv_err: false,
+            update_close_sent: false,
         }
     }
 
@@ -278,6 +282,15 @@ impl eframe::App for CalderaApp {
             _ => self.notified_srv_err = false,
         }
 
+        // 自更新：新版本已换入正式名并启动等待者，关闭主窗口退出（Drop 停服务/存配置）
+        if self.updater.snapshot().state == crate::updater::UpdateState::Installing
+            && !self.update_close_sent
+        {
+            self.update_close_sent = true;
+            self.save_settings();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+
         // 配置变更持久化（变更即写盘，避免丢失）
         if let Ok(snapshot) = serde_json::to_vec(&self.settings) {
             if snapshot != self.last_saved {
@@ -304,6 +317,7 @@ impl eframe::App for CalderaApp {
                         clone_handle: &self.clone_handle,
                         build_handle: &mut self.build_handle,
                         package_handle: &self.package_handle,
+                        updater: &self.updater,
                         telemetry: &telemetry_snap,
                         lang: &mut self.lang,
                         icons: &mut self.icons,
@@ -329,6 +343,7 @@ impl Drop for CalderaApp {
         self.clone_handle.request_cancel();
         self.build_handle.request_cancel();
         self.package_handle.request_cancel();
+        self.updater.request_cancel();
         self.save_settings();
     }
 }

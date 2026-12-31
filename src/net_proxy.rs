@@ -20,7 +20,7 @@
 /// 连接建立超时（不限制下载总时长）
 pub const NETWORK_TIMEOUT_SECS: u64 = 30;
 /// 请求 User-Agent（GitHub API 必需）
-pub const USER_AGENT: &str = "llama-cpp-launcher";
+pub const USER_AGENT: &str = "caldera-launcher";
 /// 下载块大小（字节）
 pub const CHUNK_SIZE: usize = 8192;
 /// 全部源都失败时统一返回的错误标记（UI 展示"获取失败：网络错误"）

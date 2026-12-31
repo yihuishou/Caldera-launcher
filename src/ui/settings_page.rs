@@ -3,10 +3,11 @@
 use crate::caldera::runtime::{self, RuntimeInfo};
 use crate::config::settings::AppSettings;
 use crate::theme::{AccentTheme, Palette};
-use crate::ui::common::{muted, tr};
+use crate::ui::common::{error, muted, open_url, progress_bar, tr};
 use crate::ui::widgets::{
     figma_auto_pill, figma_card, figma_chip_group, figma_field_header, figma_toggle_row,
 };
+use crate::updater::{UpdateState, UpdaterHandle, RELEASES_URL};
 use egui::{Color32, RichText, Sense, Stroke, Ui};
 
 #[derive(Default)]
@@ -20,6 +21,7 @@ pub fn render(
     pal: &Palette,
     settings: &mut AppSettings,
     runtime: &RuntimeInfo,
+    updater: &UpdaterHandle,
     card_w: f32,
     zh: bool,
 ) -> SettingsAction {
@@ -269,14 +271,151 @@ pub fn render(
                     "Reworked from the llama.cpp launcher: manages Caldera (basalt serve), .basalt models and presets; compile/build logs kept.",
                 ),
             );
+            ui.add_space(12.0);
+            figma_field_header(ui, &tr(zh, "软件更新", "Software update"), None, pal);
             ui.add_space(6.0);
+            let snap = updater.snapshot();
+            match &snap.state {
+                UpdateState::Idle => {
+                    muted(
+                        ui,
+                        pal,
+                        tr(
+                            zh,
+                            "从 GitHub Releases 检查最新版本，若有新版本可一键下载并自动重启。",
+                            "Check GitHub Releases for the latest version and download + restart in one click.",
+                        ),
+                    );
+                }
+                UpdateState::Checking => {
+                    muted(ui, pal, tr(zh, "正在检查更新…", "Checking for updates…"));
+                }
+                UpdateState::UpToDate => {
+                    muted(
+                        ui,
+                        pal,
+                        tr(zh, "已是最新版本。", "You are already on the latest version."),
+                    );
+                }
+                UpdateState::Available(ver) => {
+                    ui.label(
+                        RichText::new(tr(
+                            zh,
+                            &format!("发现新版本 v{ver}"),
+                            &format!("New version available: v{ver}"),
+                        ))
+                        .size(12.5)
+                        .strong()
+                        .color(pal.accent),
+                    );
+                }
+                UpdateState::Downloading => {
+                    muted(ui, pal, tr(zh, "正在下载更新…", "Downloading update…"));
+                    ui.add_space(6.0);
+                    let frac = if snap.total > 0 {
+                        (snap.done as f32 / snap.total as f32).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let label = if snap.total > 0 {
+                        format!("{:.1}%", frac * 100.0)
+                    } else {
+                        format!("{} KB", snap.done / 1024)
+                    };
+                    progress_bar(ui, pal, frac, 360.0, &label);
+                }
+                UpdateState::Installing => {
+                    muted(
+                        ui,
+                        pal,
+                        tr(
+                            zh,
+                            "更新已下载，正在重启以应用新版本…",
+                            "Update downloaded; restarting to apply it…",
+                        ),
+                    );
+                }
+                UpdateState::Error(err) => {
+                    error(
+                        ui,
+                        pal,
+                        tr(
+                            zh,
+                            &format!("更新失败：{err}"),
+                            &format!("Update failed: {err}"),
+                        ),
+                    );
+                }
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                match &snap.state {
+                    UpdateState::Checking | UpdateState::Installing => {}
+                    UpdateState::Downloading => {
+                        if figma_auto_pill(
+                            ui,
+                            ui.id().with("settings_update_cancel"),
+                            &tr(zh, "取消下载", "Cancel download"),
+                            false,
+                            true,
+                            pal,
+                        )
+                        .clicked()
+                        {
+                            updater.request_cancel();
+                        }
+                    }
+                    UpdateState::Available(_) => {
+                        if figma_auto_pill(
+                            ui,
+                            ui.id().with("settings_update_install"),
+                            &tr(zh, "下载并安装", "Download & install"),
+                            true,
+                            true,
+                            pal,
+                        )
+                        .clicked()
+                        {
+                            updater.install();
+                        }
+                    }
+                    _ => {
+                        if figma_auto_pill(
+                            ui,
+                            ui.id().with("settings_update_check"),
+                            &tr(zh, "检查更新", "Check for updates"),
+                            true,
+                            true,
+                            pal,
+                        )
+                        .clicked()
+                        {
+                            updater.check();
+                        }
+                    }
+                }
+                if figma_auto_pill(
+                    ui,
+                    ui.id().with("settings_update_releases"),
+                    &tr(zh, "打开发布页", "Open releases"),
+                    false,
+                    true,
+                    pal,
+                )
+                .clicked()
+                {
+                    open_url(RELEASES_URL);
+                }
+            });
+            ui.add_space(8.0);
             muted(
                 ui,
                 pal,
                 tr(
                     zh,
-                    "联网自更新源尚未配置（原仓库更新地址不适用于 Caldera 启动器），当前版本仅保留本地更新等待进程支持。",
-                    "Online update source is not configured yet (the old repository feed does not apply); only the local updater-waiter path is kept.",
+                    "更新源：github.com/yihuishou/Caldera-launcher/releases",
+                    "Update source: github.com/yihuishou/Caldera-launcher/releases",
                 ),
             );
         },

@@ -108,7 +108,7 @@ cargo build --release
 
 🧭 **说明与已知限制**
 
-- 在线自更新源尚未配置（原 llama.cpp 启动器仓库地址不适用），设置页「关于与更新」仅保留版本信息；本地 `--updater-switch` 等待进程能力仍保留
+- 在线自更新读取 GitHub Releases（`yihuishou/Caldera-launcher`）最新版本，匹配 `caldera_launcher_v*.exe`（Windows x64 / `_arm64`）下载并自替换重启；发布工作流当前仅上传 Windows 产物
 - MCP 管理页目前用于 `mcpServers` 配置的编辑与持久化，尚未注入 `basalt serve` 启动参数
 - 仅支持单模型启动（不生成 `--config` 多模型配置）
 - 模型下载列表固定为 HuggingFace 作者 `florian862-art` 的 Basalt 模型
@@ -191,7 +191,7 @@ src/
 ├── net_proxy.rs       # ureq Agent（连接超时 + 系统代理）与 User-Agent
 ├── geo.rs             # 地理位置检测（镜像源优先级）
 ├── shortcut.rs        # 桌面快捷方式（.lnk / .desktop）与 Linux 集成自愈
-└── updater.rs         # 自更新模块（旧仓库更新源未接入，保留等待者进程与残留清理）
+└── updater.rs         # 自更新模块（检查/下载 GitHub Releases 资产、自替换重启、等待者进程与残留清理）
 ```
 
 **技术栈：**
