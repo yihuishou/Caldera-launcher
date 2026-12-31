@@ -109,7 +109,13 @@ impl CalderaApp {
                 .load_file(std::path::Path::new(&last_log));
         }
 
-        let initial_page = NavPage::from_key(&settings.default_start_view).unwrap_or(NavPage::Launch);
+        // 默认启动页面：只认 "launch" / "server"，异常值统一回退并写回规范值
+        settings.default_start_view = settings.normalized_start_view().to_string();
+        let initial_page = if settings.default_start_view == "launch" {
+            NavPage::Launch
+        } else {
+            NavPage::Server
+        };
         let active_preset_name = settings
             .auto_start_preset_name
             .clone()

@@ -50,7 +50,7 @@ pub fn render(
             ui.add_space(14.0);
             figma_field_header(ui, &tr(zh, "默认启动页面", "Default start view"), None, pal);
             ui.add_space(6.0);
-            let is_launch = settings.default_start_view == "launch";
+            let is_launch = settings.normalized_start_view() == "launch";
             let lbl_server = tr(zh, "服务配置", "Server");
             let lbl_launch = tr(zh, "启动页", "Launch");
             let opts = [
@@ -59,6 +59,22 @@ pub fn render(
             ];
             if let Some(idx) = figma_chip_group(ui, ui.id().with("settings_view"), &opts, pal) {
                 settings.default_start_view = if idx == 1 { "launch" } else { "server" }.to_string();
+            }
+            let auto_start_active = settings
+                .auto_start_preset_name
+                .as_deref()
+                .is_some_and(|n| settings.presets.iter().any(|p| p.name == n));
+            if auto_start_active {
+                ui.add_space(4.0);
+                muted(
+                    ui,
+                    pal,
+                    tr(
+                        zh,
+                        "已启用自动启动预设：启动时会自动切到「启动页」并启动服务，此选项会被覆盖。",
+                        "An auto-start preset is enabled: startup always switches to Launch and starts the server, overriding this option.",
+                    ),
+                );
             }
 
             ui.add_space(14.0);
@@ -70,9 +86,6 @@ pub fn render(
                 None,
                 pal,
             );
-            ui.add_space(8.0);
-            let _ = &settings.realtime_save;
-
             ui.add_space(14.0);
             figma_field_header(
                 ui,

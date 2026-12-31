@@ -15,8 +15,6 @@ sys-locale = "0.3.2"
 
 dirs = "7.0"
 
-poll-promise = "0.3"
-
 image = { version = "0.25", default-features = false, features = ["ico", "png"] }
 
 # llama.cpp 下载/解压相关（ureq: 同步下载 release 资产; zip/tar/flate2: 解压资产）
