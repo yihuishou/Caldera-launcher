@@ -116,7 +116,8 @@ jobs:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
           CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
           AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-ar
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        # Cargo.lock 未入库（.gitignore），不能加 --locked
+        run: cargo build --release --target ${{ matrix.target }}
 
       - name: Verify GLIBC ABI ceiling (≤ 2.35)
         run: |
