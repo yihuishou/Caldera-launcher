@@ -16,7 +16,7 @@ root/
 ├── caldera-launcher.png    # 窗口图标（main.rs include_bytes!）
 ├── assets/                 # caldera.ico（exe 资源图标）、NotoSansSC-Regular.ttf（内嵌 CJK 字体）
 ├── doc/                    # build-environment.md / cmake-options.md / parameter-summary.md / parameter.txt
-├── .github/workflows/release.yml  # tag v* → Windows x64/arm64 → GitHub Release（Linux job 已注释）
+├── .github/workflows/release.yml  # tag v* → Windows x64/arm64 + Linux x86_64/aarch64 → GitHub Release（macOS job 已注释）
 └── src/
     ├── main.rs             # 入口: logger / --updater-switch / --check / --minimized / viewport / 字体
     ├── app.rs              # CalderaApp: 启动流程、状态同步、自动保存、Drop 清理
