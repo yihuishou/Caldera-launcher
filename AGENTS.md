@@ -11,7 +11,7 @@ Caldera（`basalt serve`）桌面启动器。Rust + eframe/egui 0.38 纯 egui �
 
 ```
 root/
-├── Cargo.toml              # 单 binary v0.1.1 → caldera_launcher(.exe)
+├── Cargo.toml              # 单 binary v0.1.3 → caldera_launcher(.exe)
 ├── build.rs                # winres 图标/版本信息（Windows，主动定位 rc.exe，失败仅告警）+ 图标复制（Linux）
 ├── caldera-launcher.png    # 窗口图标（main.rs include_bytes!）
 ├── assets/                 # caldera.ico（exe 资源图标）、NotoSansSC-Regular.ttf（内嵌 CJK 字体）

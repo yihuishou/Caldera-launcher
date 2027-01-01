@@ -62,7 +62,9 @@ Caldera Launcher 是一个用 Rust 构建的轻量级桌面启动器，用于管
 
 ### 下载预构建版本（推荐）
 
-从 [GitHub Releases](https://github.com/yihuishou/Caldera-launcher/releases) 下载 Windows 预构建二进制（x64：`caldera_launcher_v<版本>.exe`，ARM64：`caldera_launcher_v<版本>_arm64.exe`）。
+从 [GitHub Releases](https://github.com/yihuishou/Caldera-launcher/releases) 下载预构建二进制：
+- Windows：x64 `caldera_launcher_v<版本>.exe`，ARM64 `caldera_launcher_v<版本>_arm64.exe`
+- Linux：x64 `caldera_launcher_v<版本>_linux_x86_64.tar.gz`，ARM64 `caldera_launcher_v<版本>_linux_aarch64.tar.gz`（解压后运行 `caldera-launcher`）
 
 ### 从源码构建
 
@@ -108,11 +110,11 @@ cargo build --release
 
 🧭 **说明与已知限制**
 
-- 在线自更新读取 GitHub Releases（`yihuishou/Caldera-launcher`）最新版本，匹配 `caldera_launcher_v*.exe`（Windows x64 / `_arm64`）下载并自替换重启；发布工作流当前仅上传 Windows 产物
+- 在线自更新读取 GitHub Releases（`yihuishou/Caldera-launcher`）最新版本，匹配 `caldera_launcher_v*.exe`（Windows x64 / `_arm64`）或 `caldera_launcher_v*_linux_{x86_64,aarch64}.tar.gz`（Linux）下载并自替换重启
 - MCP 管理页目前用于 `mcpServers` 配置的编辑与持久化，尚未注入 `basalt serve` 启动参数
 - 仅支持单模型启动（不生成 `--config` 多模型配置）
 - 模型下载列表固定为 HuggingFace 作者 `florian862-art` 的 Basalt 模型
-- 内嵌 Python 打包仅支持 Windows；官方发布工作流当前只构建 Windows x64 / ARM64 预构建产物
+- 内嵌 Python 打包仅支持 Windows（官方发布工作流仍会构建 Windows x64 / ARM64 与 Linux x86_64 / aarch64 预构建产物）
 - 配置文件默认保存在程序同目录的 `caldera_launcher_settings.json`，配置变更实时写盘
 
 🤝 **如何贡献？**

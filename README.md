@@ -62,7 +62,9 @@ The UI is custom-drawn with eframe/egui 0.38 in a Figma 3.0 workbench style (lef
 
 ### Download a Prebuilt Release (Recommended)
 
-Download the Windows binary from [GitHub Releases](https://github.com/yihuishou/Caldera-launcher/releases) (x64: `caldera_launcher_v<version>.exe`; ARM64: `caldera_launcher_v<version>_arm64.exe`).
+Download from [GitHub Releases](https://github.com/yihuishou/Caldera-launcher/releases):
+- Windows: x64 `caldera_launcher_v<version>.exe`; ARM64 `caldera_launcher_v<version>_arm64.exe`
+- Linux: x64 `caldera_launcher_v<version>_linux_x86_64.tar.gz`; ARM64 `caldera_launcher_v<version>_linux_aarch64.tar.gz` (extract and run `caldera-launcher`)
 
 ### Build from Source
 
@@ -108,11 +110,11 @@ cargo build --release
 
 🧭 **Notes & Known Limitations**
 
-- Online self-update reads the latest release from GitHub Releases (`yihuishou/Caldera-launcher`), matches `caldera_launcher_v*.exe` (Windows x64 / `_arm64`), downloads it and swaps/restarts automatically; the release workflow currently publishes Windows artifacts only
+- Online self-update reads the latest release from GitHub Releases (`yihuishou/Caldera-launcher`), matches `caldera_launcher_v*.exe` (Windows x64 / `_arm64`) or `caldera_launcher_v*_linux_{x86_64,aarch64}.tar.gz` (Linux), downloads it and swaps/restarts automatically
 - The MCP page currently edits and persists `mcpServers` configuration but is not yet injected into `basalt serve` arguments
 - Single-model launch only (no `--config` multi-model generation)
 - Model download listings are fixed to HuggingFace author `florian862-art`'s Basalt models
-- Embedded Python packaging is Windows-only; the release workflow currently publishes Windows x64 / ARM64 prebuilt artifacts only
+- Embedded Python packaging is Windows-only (the launcher's build workflow still publishes Windows x64 / ARM64 and Linux x86_64 / aarch64 prebuilt artifacts)
 - Configuration is stored by default in `caldera_launcher_settings.json` beside the executable and saved on every change
 
 🤝 **Contributing**
