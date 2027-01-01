@@ -120,4 +120,4 @@ Release: git tag v* → .github/workflows/release.yml（Windows x64 + arm64）�
 - `doc/` 在仓库根目录，不在 `src/`；`docs/`（上游 Caldera 文档）仅作为外部参考。
 - MCP 面板（`src/ui/mcp_panel.rs`）目前只保存配置，尚未注入 `basalt serve` 启动参数。
 - 自更新资产名与发布工作流一致：`caldera_launcher_v*.exe` / `caldera_launcher_v*_arm64.exe`（Linux 支持 `_linux_{arch}.tar.gz`）。
-- 旧 llama.cpp 配置中的多余字段在反序列化时自动忽略（无 `deny_unknown_fields`）。
+- 配置结构未启用 `deny_unknown_fields`，反序列化时未知字段自动忽略。

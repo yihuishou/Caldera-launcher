@@ -322,8 +322,8 @@ pub fn render(
                 pal,
                 tr(
                     zh,
-                    "基于原 llama.cpp 启动器改造：管理 Caldera（basalt serve）进程、.basalt 模型与参数预设；编译/编译日志能力保留。",
-                    "Reworked from the llama.cpp launcher: manages Caldera (basalt serve), .basalt models and presets; compile/build logs kept.",
+                    "Caldera（basalt serve）桌面启动器：管理服务进程、.basalt 模型与参数预设，支持源码拉取、编译、打包与自更新。",
+                    "Desktop launcher for Caldera (basalt serve): manages the server process, .basalt models and parameter presets, with source fetch, build, packaging and self-update.",
                 ),
             );
             ui.add_space(12.0);

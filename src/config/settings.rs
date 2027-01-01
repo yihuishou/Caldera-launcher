@@ -53,8 +53,7 @@ fn default_build_branch() -> String {
 }
 
 /// 默认勾选的 CMake 构建开关（依据 cmake-options.md §1.3，Caldera / basalt 0.7.3）。
-/// 上游默认 OFF 的开关只在勾选时拼入 `-D<NAME>=ON`，故默认不勾选任何项；
-/// 旧 llama.cpp 配置中的 `GGML_*` / `LLAMA_*` 值会被 `build::selected_cmake_args` 按新清单过滤掉。
+/// 上游默认 OFF 的开关只在勾选时拼入 `-D<NAME>=ON`，故默认不勾选任何项。
 fn default_build_cmake_options() -> Vec<String> {
     Vec::new()
 }
@@ -290,7 +289,7 @@ pub struct AppSettings {
     #[serde(default)]
     pub build_output_dir: String,
     /// 勾选的 CMake 构建开关（依据 cmake-options.md §1.3；不含 `=` 的补 `=ON`）
-    #[serde(default = "default_build_cmake_options", alias = "build_ggml_options")]
+    #[serde(default = "default_build_cmake_options")]
     pub build_cmake_options: Vec<String>,
     /// 编译的模型架构：`all` 或分号分隔的架构 id 列表（`-DBASALT_MODELS`，必填）
     #[serde(default = "default_build_basalt_models")]
@@ -585,7 +584,7 @@ mod tests {
         }
     }
 
-    /// 默认值与旧配置兼容：缺少新字段的 JSON 反序列化后取 cmake-options.md 的默认值
+    /// 缺少字段的 JSON 反序列化后取 cmake-options.md 的默认值
     #[test]
     fn build_cmake_options_defaults_applied() {
         let mut value = serde_json::to_value(AppSettings::default()).expect("默认配置应可序列化");
@@ -601,7 +600,7 @@ mod tests {
             }
         }
 
-        let parsed: AppSettings = serde_json::from_value(value).expect("旧配置应可反序列化");
+        let parsed: AppSettings = serde_json::from_value(value).expect("缺少字段的配置应可反序列化");
         let defaults = AppSettings::default();
         assert_eq!(parsed.build_cmake_options, defaults.build_cmake_options);
         assert_eq!(parsed.build_basalt_models, "all");
@@ -638,9 +637,9 @@ mod tests {
             .as_object_mut()
             .expect("配置应序列化为对象")
             .remove("model_download_use_mirror");
-        let legacy: AppSettings =
-            serde_json::from_value(value).expect("缺少字段的旧配置应可反序列化");
-        assert!(!legacy.model_download_use_mirror);
+        let parsed: AppSettings =
+            serde_json::from_value(value).expect("缺少字段的配置应可反序列化");
+        assert!(!parsed.model_download_use_mirror);
 
         let mirror = AppSettings {
             model_download_use_mirror: true,
@@ -651,31 +650,9 @@ mod tests {
         assert!(round.model_download_use_mirror);
     }
 
-    /// 旧版配置中残留的 llama.cpp 字段应被忽略，不影响新字段解析
+    /// 预设序列化/反序列化往返保留字段
     #[test]
-    fn legacy_config_unknown_fields_are_ignored() {
-        let json = r#"{
-            "server_path": "",
-            "host": "127.0.0.1",
-            "port": 9931,
-            "parallel_slots": 1,
-            "model_path": "models/demo.basalt",
-            "temperature": 0.8,
-            "top_k": 40,
-            "llama_branch": "main",
-            "gpu_layers_mode": "cpu",
-            "download_variant": "cpu"
-        }"#;
-        let s: AppSettings = serde_json::from_str(json).expect("旧配置应可反序列化");
-        assert_eq!(s.host, "127.0.0.1");
-        assert_eq!(s.port, 9931);
-        assert_eq!(s.build_basalt_models, "all");
-        assert_eq!(s.build_git_repo, DEFAULT_BUILD_GIT_REPO);
-    }
-
-    /// 预设序列化/反序列化往返保留存活字段；旧版预设中的废弃字段被忽略
-    #[test]
-    fn preset_roundtrip_and_legacy_fields_ignored() {
+    fn preset_roundtrip_preserves_fields() {
         let mut settings = AppSettings::default();
         settings.host = "0.0.0.0".into();
         settings.port = 9000;
@@ -691,14 +668,5 @@ mod tests {
         assert_eq!(back.port, 9000);
         assert_eq!(back.model_path, PathBuf::from("models/demo.basalt"));
         assert_eq!(back.caldera_params, settings.caldera_params);
-
-        let legacy = r#"{"name":"old","host":"127.0.0.1","port":8081,"temperature":0.8,"top_k":40,"mmproj_path":""}"#;
-        let old: Preset = serde_json::from_str(legacy).expect("旧预设应可反序列化");
-        assert_eq!(old.port, 8081);
-        assert!(old.api_key.is_empty());
-        let mut s2 = AppSettings::default();
-        old.apply_to(&mut s2);
-        assert_eq!(s2.host, "127.0.0.1");
-        assert_eq!(s2.port, 8081);
     }
 }

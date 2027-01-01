@@ -23,17 +23,17 @@
 | 配置文件读写 | settings.rs (`SettingsManager`) | `CONFIG_FILE = caldera_launcher_settings.json`，位于 exe 同目录 |
 | 默认启动页规范化 | settings.rs (`normalized_start_view`) | 启动与设置页共用 |
 | MCP 配置解析 | settings.rs (`parse_mcp_servers`) | 非法 JSON / 顶层非对象等返回错误描述 |
-| 测试 | settings.rs (`mod tests`) | MCP 解析、编译默认值、旧配置/旧预设未知字段忽略、启动页规范化 |
+| 测试 | settings.rs (`mod tests`) | MCP 解析、编译默认值、缺少字段默认值、启动页规范化 |
 
 ## CONVENTIONS
 
 - `AppSettings` / `Preset` 均为 serde `Serialize + Deserialize`；缺失字段用 `#[serde(default = ...)]` 补齐。
-- 未加 `#[serde(deny_unknown_fields)]`：旧配置/旧预设中的废弃字段会被静默忽略（有兼容测试）。
-- 新增配置字段时同步补充 `Default`、必要的 `Preset` 字段与兼容性测试；保持配置结构精简，旧 llama 参数已全部移除。
+- 未加 `#[serde(deny_unknown_fields)]`：未知字段会被静默忽略。
+- 新增配置字段时同步补充 `Default`、必要的 `Preset` 字段与序列化测试；保持配置结构精简。
 - MCP 编辑器的 `mcp_editor_open/text/error` 使用 `#[serde(skip, default)]`，不落盘。
 
 ## ANTI-PATTERNS
 
 - 绕过 `AppSettings` / `Preset` 在 UI 或 engine 中硬编码默认值
 - 直接修改字段类型而不更新 UI / 启动参数 / 测试
-- 重新引入已被移除的旧 llama 参数（`GpuLayersMode`、`*_actual`、自动探测路径等）
+- 添加无调用方的冗余字段或与运行参数重复的配置项

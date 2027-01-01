@@ -60,10 +60,8 @@ pub fn create_desktop_shortcut() -> Result<(), String> {
 
 /// Linux 启动自愈：把快捷方式与开机自启里的可执行文件路径修正到当前程序。
 ///
-/// 发行包内的二进制名曾带版本号（`llama_cpp_launcher_v0.2.2_linux_x86_64` /
-/// `caldera_launcher_v*`），升级后旧 `.desktop` 的 `Exec=` 会指向已不存在的文件；
-/// 历史版本还会留下 llama.cpp 名称的快捷方式。这里幂等地重写 Exec/Icon、
-/// 迁移旧文件名并同步 autostart。
+/// 程序移动或升级后旧 `.desktop` 的 `Exec=` 可能指向已不存在的位置；
+/// 这里幂等地重写 Exec/Icon 并同步 autostart。
 #[cfg(target_os = "linux")]
 pub fn ensure_linux_integration() {
     let Ok(exe_path) = std::env::current_exe() else {
@@ -94,14 +92,9 @@ pub fn ensure_linux_integration() {
 #[cfg(not(target_os = "linux"))]
 pub fn ensure_linux_integration() {}
 
-/// 需要识别/迁移的快捷方式文件名（当前产品名 + 历史 llama.cpp 旧名）
+/// 需要识别/迁移的快捷方式文件名（当前产品名及其本地化名称）
 #[cfg(target_os = "linux")]
-const SHORTCUT_NAMES: [&str; 4] = [
-    "Caldera Launcher",
-    "Caldera 启动器",
-    "llama.cpp 启动器",
-    "llama.cpp launcher",
-];
+const SHORTCUT_NAMES: [&str; 2] = ["Caldera Launcher", "Caldera 启动器"];
 
 #[cfg(target_os = "linux")]
 const ICON_FILENAME: &str = "caldera-launcher.png";
@@ -179,19 +172,8 @@ fn is_launcher_binary(path: &std::path::Path) -> bool {
         .and_then(|n| n.to_str())
         .is_some_and(|n| {
             let n = n.to_ascii_lowercase();
-            n.starts_with("caldera_launcher")
-                || n.starts_with("caldera-launcher")
-                || n.starts_with("llama_cpp_launcher")
-                || n.starts_with("llama-cpp-launcher")
+            n.starts_with("caldera_launcher") || n.starts_with("caldera-launcher")
         })
-}
-
-/// 历史发行包里带版本号的二进制名（`llama_cpp_launcher_v0.2.2_linux_x86_64`）。
-#[cfg(target_os = "linux")]
-fn is_legacy_binary(path: &std::path::Path) -> bool {
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with("llama_cpp_launcher_v"))
 }
 
 /// 替换指定键（重复键丢弃），不存在则追加。
@@ -235,8 +217,8 @@ fn refresh_entry(
     let Some((exec_path, rest)) = parse_exec(&content) else {
         return Ok(false);
     };
-    // 只修已失效的路径与历史带版本号的文件名，避免抢占正常的另一份安装。
-    if exec_path.exists() && !same_exec(&exec_path, exe) && !is_legacy_binary(&exec_path) {
+    // 只修已失效的路径，避免抢占正常的另一份安装。
+    if exec_path.exists() && !same_exec(&exec_path, exe) {
         return Ok(false);
     }
 
@@ -346,12 +328,7 @@ fn ensure_autostart(exe: &std::path::Path) {
     let Some(config_dir) = dirs::config_dir() else {
         return;
     };
-    for name in [
-        "autostart/caldera-launcher.desktop",
-        "autostart/llama-cpp-launcher.desktop",
-    ] {
-        ensure_autostart_file(&config_dir.join(name), exe);
-    }
+    ensure_autostart_file(&config_dir.join("autostart/caldera-launcher.desktop"), exe);
 }
 
 #[cfg(target_os = "linux")]
@@ -365,7 +342,7 @@ fn ensure_autostart_file(path: &std::path::Path, exe: &std::path::Path) {
     if !is_launcher_binary(&exec_path) || same_exec(&exec_path, exe) {
         return;
     }
-    if exec_path.exists() && !is_legacy_binary(&exec_path) {
+    if exec_path.exists() {
         return;
     }
 

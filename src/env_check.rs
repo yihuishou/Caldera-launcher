@@ -106,11 +106,8 @@ pub const ID_ROCM: &str = "rocm";
 /// Ninja 检测项的稳定 id
 pub const ID_NINJA: &str = "ninja";
 
-/// RCCL 检测项的稳定 id（旧版 llama.cpp 编译开关兼容保留；当前环境检测不再探测）
+/// RCCL 检测项的稳定 id（预留，当前未纳入环境检测清单）
 pub const ID_RCCL: &str = "rccl";
-
-/// NCCL 检测项的稳定 id（旧版 llama.cpp 编译开关兼容保留；当前环境检测不再探测）
-pub const ID_NCCL: &str = "nccl";
 
 /// 组件稳定 id（配置序列化用，勿轻易改动）
 fn key_id(key: Key) -> Option<&'static str> {
@@ -128,13 +125,11 @@ fn key_id(key: Key) -> Option<&'static str> {
         Key::EnvCheckPython => Some("python"),
         Key::EnvCheckRocm => Some(ID_ROCM),
         Key::EnvCheckRccl => Some(ID_RCCL),
-        Key::EnvCheckNccl => Some(ID_NCCL),
         _ => None,
     }
 }
 
-/// 稳定 id → 组件名 i18n 键（展示用）。保留旧版 id（`compiler` / `rccl` / `nccl`）
-/// 以便读取旧配置中落盘的检测条目。
+/// 稳定 id → 组件名 i18n 键（展示用）
 pub fn id_to_key(id: &str) -> Option<Key> {
     match id {
         ID_CPU => Some(Key::EnvCheckCpu),
@@ -150,7 +145,6 @@ pub fn id_to_key(id: &str) -> Option<Key> {
         "python" => Some(Key::EnvCheckPython),
         ID_ROCM => Some(Key::EnvCheckRocm),
         ID_RCCL => Some(Key::EnvCheckRccl),
-        ID_NCCL => Some(Key::EnvCheckNccl),
         _ => None,
     }
 }
@@ -945,7 +939,6 @@ mod tests {
                 .find(|r| r.key == key)
                 .map(|r| r.required)
         };
-        let has_key = |key: Key| reqs.iter().any(|r| r.key == key);
 
         // 通用必需：CPU/CMake/Ninja/Clang
         assert_eq!(required_key(Key::EnvCheckCpu), Some(true));
@@ -972,9 +965,7 @@ mod tests {
             assert_eq!(required_key(key), Some(true), "{key:?} 应为必需");
         }
 
-        // 不再探测 CUDA 工具包与旧版 llama.cpp 的 RCCL / NCCL
-        assert!(!has_key(Key::EnvCheckRccl));
-        assert!(!has_key(Key::EnvCheckNccl));
+        // 不再探测 CUDA 工具包与 RCCL / NCCL
         assert_eq!(id_to_key("cuda"), None);
     }
 
@@ -1029,10 +1020,8 @@ mod tests {
         assert_eq!(id_to_key(ID_WINDOWS_SDK), Some(Key::EnvCheckWindowsSdk));
         assert_eq!(id_to_key(ID_VS_ENV), Some(Key::EnvCheckVsEnv));
         assert_eq!(id_to_key(ID_GCC), Some(Key::EnvCheckGcc));
-        // 旧版保存的条目仍可显示
         assert_eq!(id_to_key("compiler"), Some(Key::EnvCheckCompiler));
         assert_eq!(id_to_key(ID_RCCL), Some(Key::EnvCheckRccl));
-        assert_eq!(id_to_key(ID_NCCL), Some(Key::EnvCheckNccl));
     }
 
     #[test]

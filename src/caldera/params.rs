@@ -338,7 +338,7 @@ pub static SPECS: &[ParamSpec] = &[
     spec!("route-prior", Grammar, Engine, O, "关（单独=0.5）", "MoE 路由偏置（有损）", "Route prior (lossy)", "给已驻留专家 router logit 加偏置；更快但精度降低", "Bias router toward held experts; lossy"),
 
     // ── 控制向量 ──
-    spec!("control-vector-scaled", ControlVector, Engine, S, "无", "控制向量", "Control vector", "FILE:SCALE[,...]（llama.cpp GGUF 控制向量）", "FILE:SCALE[,...]"),
+    spec!("control-vector-scaled", ControlVector, Engine, S, "无", "控制向量", "Control vector", "FILE:SCALE[,...]（GGUF 控制向量）", "FILE:SCALE[,...]"),
     spec!("control-vector-layer-range", ControlVector, Engine, P, "1..最后一层", "层范围", "Layer range", "起始层 结束层（含端点）", "First and last layer (inclusive)"),
     spec!("cvec-mode", ControlVector, Engine, en!["add","project"], "add", "控制向量模式", "CVec mode", "add / project", "add / project"),
     spec!("cvec-dir", ControlVector, Engine, S, "per-layer", "方向策略", "CVec direction", "per-layer 或 single:L", "per-layer or single:L"),
@@ -379,7 +379,7 @@ pub static SPECS: &[ParamSpec] = &[
     spec!("draft-log", Diagnostics, Engine, S, "无", "草稿日志", "Draft log", "每个解码窗口一行", "One line per decode window"),
     spec!("reproducible", Diagnostics, Engine, B, "关", "可复现模式", "Reproducible", "使用固定代价而非实测时间", "Use fixed costs instead of measured"),
     spec!("force-zero-doorbell", Diagnostics, Engine, B, "关（TEST）", "zero-doorbell 测试图", "Force zero-doorbell", "TEST：输出会错误", "TEST: output is wrong"),
-    spec!("ppl-base", Diagnostics, Engine, S, "无", "ppl KL 基线", "PPL base", "llama.cpp KL 散度基线文件", "KL baseline file"),
+    spec!("ppl-base", Diagnostics, Engine, S, "无", "ppl KL 基线", "PPL base", "KL 散度基线文件", "KL baseline file"),
     spec!("ppl-out", Diagnostics, Engine, S, "无", "ppl 输出文件", "PPL out", "逐行结果输出位置", "Per-row output file"),
     spec!("dump-residual", Diagnostics, Engine, S, "无", "转储残差 R", "Dump residual", "最终残差 f32 输出路径", "Dump final residual"),
     spec!("dump-routing", Diagnostics, Engine, S, "无", "转储路由", "Dump routing", "每层每位置专家 ID 与权重", "Dump routed experts"),

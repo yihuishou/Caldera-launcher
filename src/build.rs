@@ -123,7 +123,7 @@ fn log_prefix(level: LogLevel) -> &'static str {
 
 /// 构建日志缓冲（克隆/更新与 CMake 配置/构建共用一份）
 ///
-/// 内存为 VecDeque 环形缓冲，容量 [`MAX_LOG_LINES`]，超限丢弃最旧行（同 server/rpc）；
+/// 内存为 VecDeque 环形缓冲，容量 [`MAX_LOG_LINES`]，超限丢弃最旧行；
 /// 克隆句柄与编译句柄各持一个克隆，指向同一缓冲，因此「编译日志」面板能看到两条链路的输出。
 /// 编译开始后额外同步写入 `<caldera-source-code>/build-logs/build-*.log` 完整文件（不受内存行数上限限制）。
 #[derive(Clone, Default)]
@@ -1184,7 +1184,7 @@ fn cmake_arg(spec: &str) -> String {
     }
 }
 
-/// 把勾选的开关按清单顺序拼成 CMake 参数（清单外名字忽略，兼容旧配置里残留的开关名）
+/// 把勾选的开关按清单顺序拼成 CMake 参数（清单外名字忽略，仅允许当前 HIP 后端支持的开关）
 pub fn selected_cmake_args(selected: &[String]) -> Vec<String> {
     CMAKE_OPTIONS
         .iter()
@@ -1811,7 +1811,6 @@ mod tests {
     fn selected_cmake_args_follows_catalog_order_and_skips_unknown() {
         let selected = vec![
             "BASALT_NVTX=OFF".to_string(),
-            "GGML_RPC".to_string(),
             "WERROR".to_string(),
             "BUILD_TESTING".to_string(),
             "PEER_ADA".to_string(),
@@ -2147,25 +2146,6 @@ mod tests {
         );
         assert_eq!(lines.next().expect("缺少构建行"), "cmake --build build --config Release");
         assert_eq!(lines.count(), 0, "只应有配置与构建两行");
-    }
-
-    #[test]
-    fn cmake_commands_hip_excludes_old_options_and_ignores_legacy_selection() {
-        let settings = AppSettings {
-            build_cmake_options: vec![
-                "GGML_RPC".to_string(),
-                "GGML_CUDA".to_string(),
-                "WERROR".to_string(),
-            ],
-            ..AppSettings::default()
-        };
-        let [configure, _] = cmake_commands(&settings);
-        let joined = configure.join(" ");
-
-        assert!(joined.contains("-DWERROR=ON"));
-        assert!(!joined.contains("GGML_"));
-        assert!(!joined.contains("LLAMA_"));
-        assert!(!joined.contains("CMAKE_CUDA_ARCHITECTURES"));
     }
 
     #[test]

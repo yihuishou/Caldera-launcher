@@ -733,7 +733,6 @@ mod tests {
     fn asset_matches_windows_x64_only() {
         assert!(asset_matches("caldera_launcher_v0.1.2.exe", false, false));
         assert!(!asset_matches("caldera_launcher_v0.1.2_arm64.exe", false, false));
-        assert!(!asset_matches("llama_cpp_launcher_v0.1.2.exe", false, false));
         assert!(!asset_matches("caldera_launcher_v0.1.2_linux_x86_64.tar.gz", false, false));
     }
 

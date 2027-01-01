@@ -104,7 +104,6 @@ pub enum Key {
     EnvCheckPython,
     EnvCheckRocm,
     EnvCheckRccl,
-    EnvCheckNccl,
 }
 
 impl Key {
@@ -315,8 +314,6 @@ impl Key {
             (Key::EnvCheckRocm, &Language::En) => "ROCm / HIP SDK (hipcc)",
             (Key::EnvCheckRccl, &Language::Zh) => "RCCL",
             (Key::EnvCheckRccl, &Language::En) => "RCCL",
-            (Key::EnvCheckNccl, &Language::Zh) => "NCCL",
-            (Key::EnvCheckNccl, &Language::En) => "NCCL",
         }
     }
 }
