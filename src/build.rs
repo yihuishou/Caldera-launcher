@@ -18,6 +18,10 @@
 //! 日志：worker 把每条 git 命令与 stderr 输出追加进 [`BuildLog`]（VecDeque 环形缓冲，
 //! 容量 [`MAX_LOG_LINES`]，与 server 日志同规格），供「编译日志」面板展示；
 //! 后续 CMake 配置/构建阶段复用同一缓冲。
+//!
+//! 版本与检查更新：启动 / 克隆或更新完成后后台读取当前检出的短哈希、分支或 Tag、
+//! 最近提交主题与日期（[`GitVersion`]）；「检查更新」只 fetch 并比较远端与本地提交
+//! （[`UpdateCheckState`]），不修改工作区，结果供 UI 提示是否可更新。
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -59,6 +63,41 @@ pub enum CloneState {
     Failed(String),
 }
 
+/// 当前源码目录检出的 git 版本信息
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct GitVersion {
+    /// 短提交哈希（如 `a1b2c3d`）
+    pub short_hash: String,
+    /// 当前分支名（分离头指针时为 None）
+    pub branch: Option<String>,
+    /// 分离头指针恰好在某个 Tag 上时的 Tag 名
+    pub tag: Option<String>,
+    /// 最近一次提交的主题
+    pub subject: String,
+    /// 最近一次提交日期（`YYYY-MM-DD`）
+    pub date: String,
+}
+
+/// 「检查更新」结果状态
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum UpdateCheckState {
+    /// 尚未检查 / 已取消
+    #[default]
+    Idle,
+    /// 正在检查
+    Checking,
+    /// 上游无新提交
+    UpToDate,
+    /// 上游有更新：落后提交数与最新提交摘要
+    Available {
+        behind: usize,
+        latest_hash: String,
+        latest_subject: String,
+    },
+    /// 失败：英文错误串（UI 层拼 i18n 前缀）
+    Failed(String),
+}
+
 /// 克隆 / 更新状态快照（UI 每帧轮询）
 #[derive(Clone, Debug, Default)]
 pub struct CloneStatus {
@@ -67,6 +106,10 @@ pub struct CloneStatus {
     pub percent: Option<u8>,
     /// 当前 / 最近一次操作（决定进度与结果的文案）
     pub op: Option<SourceOp>,
+    /// 源码目录当前检出的 git 版本信息（尚未克隆 / 读取失败时为 None）
+    pub version: Option<GitVersion>,
+    /// 最近一次「检查更新」的结果
+    pub update_check: UpdateCheckState,
 }
 
 /// 日志等级前缀（UI 与落盘文件共用）
@@ -234,6 +277,46 @@ impl CloneHandle {
         self.spawn_worker(SourceOp::Update, String::new(), branch, tag);
     }
 
+    /// 启动后台「检查更新」：仅 fetch 并比较远端与本地提交，不修改工作区
+    pub fn start_check_update(&self, branch: String, tag: String) {
+        if self.is_busy() {
+            return;
+        }
+        self.cancel.store(false, Ordering::SeqCst);
+        {
+            let mut st = self.status.lock().unwrap();
+            st.update_check = UpdateCheckState::Checking;
+        }
+        let cancel = Arc::clone(&self.cancel);
+        let status = Arc::clone(&self.status);
+        let child = Arc::clone(&self.child);
+        let log = self.log.clone();
+        let handle = thread::spawn(move || {
+            let result = run_check_update(&cancel, &child, &log, &branch, &tag);
+            let cancelled = cancel.load(Ordering::SeqCst);
+            let version = source_code_dir().and_then(|dir| read_git_version(&dir));
+            let mut st = status.lock().unwrap();
+            st.version = version;
+            st.update_check = if cancelled {
+                UpdateCheckState::Idle
+            } else {
+                result
+            };
+        });
+        *self.worker.lock().unwrap() = Some(handle);
+    }
+
+    /// 后台读取当前源码目录的 git 版本信息（启动 / 克隆或更新完成后刷新）
+    pub fn refresh_version(&self) {
+        let status = Arc::clone(&self.status);
+        thread::spawn(move || {
+            let version = source_code_dir().and_then(|dir| read_git_version(&dir));
+            if let Ok(mut st) = status.lock() {
+                st.version = version;
+            }
+        });
+    }
+
     fn spawn_worker(&self, op: SourceOp, repo: String, branch: String, tag: String) {
         if self.is_busy() {
             return;
@@ -244,6 +327,7 @@ impl CloneHandle {
             st.state = CloneState::Running;
             st.percent = None;
             st.op = Some(op);
+            st.update_check = UpdateCheckState::Idle;
         }
 
         let cancel = Arc::clone(&self.cancel);
@@ -255,14 +339,20 @@ impl CloneHandle {
                 SourceOp::Clone => run_clone(&cancel, &child, &status, &log, &repo, &branch, &tag),
                 SourceOp::Update => run_update(&cancel, &child, &status, &log, &branch, &tag),
             };
+            let cancelled = cancel.load(Ordering::SeqCst);
+            let done = !cancelled && matches!(&state, CloneState::Done(_));
+            let version = if done {
+                source_code_dir().and_then(|dir| read_git_version(&dir))
+            } else {
+                None
+            };
             let mut st = status.lock().unwrap();
             // 被取消则回到 Idle，而非展示半份结果
-            st.state = if cancel.load(Ordering::SeqCst) {
-                CloneState::Idle
-            } else {
-                state
-            };
+            st.state = if cancelled { CloneState::Idle } else { state };
             st.percent = None;
+            if done {
+                st.version = version;
+            }
         });
         *self.worker.lock().unwrap() = Some(handle);
     }
@@ -272,9 +362,11 @@ impl CloneHandle {
         self.status.lock().unwrap().clone()
     }
 
-    /// 是否正在克隆 / 更新（UI 禁用按钮用）
+    /// 是否正在克隆 / 更新 / 检查更新（UI 禁用按钮用）
     pub fn is_busy(&self) -> bool {
-        matches!(self.snapshot().state, CloneState::Running)
+        let st = self.snapshot();
+        matches!(st.state, CloneState::Running)
+            || matches!(st.update_check, UpdateCheckState::Checking)
     }
 
     /// Drop / 关窗调用：置取消标志并结束子进程树
@@ -298,6 +390,13 @@ impl Drop for CloneHandle {
 pub fn source_code_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     Some(exe.parent()?.join(SOURCE_DIR_NAME))
+}
+
+/// 源码目录是否已是 git 仓库（`.git` 存在）
+pub fn source_git_ready() -> bool {
+    source_code_dir()
+        .map(|dir| dir.join(".git").exists())
+        .unwrap_or(false)
 }
 
 /// 克隆 / 更新共用的 ref 选择：Tag 非空优先，否则分支
@@ -345,6 +444,301 @@ fn update_steps(dest: &Path, branch: &str, tag: &str) -> Vec<Vec<String>> {
             git_in(&["fetch", "--tags", "--force"]),
             git_in(&["checkout", tag]),
         ]
+    }
+}
+
+/// 读取源码目录当前的 git 版本信息（短哈希 / 分支或 Tag / 最近提交主题与日期）
+pub fn read_git_version(dir: &Path) -> Option<GitVersion> {
+    if !dir.join(".git").exists() {
+        return None;
+    }
+    let log_text = git_stdout(dir, &["log", "-1", "--format=%h%x1f%cs%x1f%s", "HEAD"])?;
+    let (short_hash, date, subject) = parse_version_fields(&log_text)?;
+    let branch = git_stdout(dir, &["symbolic-ref", "--short", "-q", "HEAD"])
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let tag = if branch.is_none() {
+        git_stdout(dir, &["describe", "--tags", "--exact-match", "HEAD"])
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+    Some(GitVersion {
+        short_hash,
+        branch,
+        tag,
+        subject,
+        date,
+    })
+}
+
+/// 解析 `git log -1 --format=%h%x1f%cs%x1f%s` 输出为 (短哈希, 日期, 主题)
+fn parse_version_fields(text: &str) -> Option<(String, String, String)> {
+    let line = text.lines().next().unwrap_or("").trim();
+    let mut parts = line.splitn(3, '\x1f');
+    let hash = parts.next()?.trim().to_string();
+    if hash.is_empty() {
+        return None;
+    }
+    let date = parts.next().unwrap_or("").trim().to_string();
+    let subject = parts.next().unwrap_or("").trim().to_string();
+    Some((hash, date, subject))
+}
+
+/// 解析 `git log -1 --format=%h%x1f%s` 输出为 (短哈希, 提交主题)
+fn parse_commit_line(text: &str) -> (String, String) {
+    let line = text.lines().next().unwrap_or("").trim();
+    let mut parts = line.splitn(2, '\x1f');
+    let hash = parts.next().unwrap_or("").trim().to_string();
+    let subject = parts.next().unwrap_or("").trim().to_string();
+    (hash, subject)
+}
+
+/// 同步执行一条短 git 查询并返回 stdout（隐藏控制台窗口；失败返回 None）
+fn git_stdout(dir: &Path, args: &[&str]) -> Option<String> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir).args(args);
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// 检查上游更新：仅 fetch 获取远端引用并比较提交，不改工作区
+fn run_check_update(
+    cancel: &AtomicBool,
+    child_slot: &Mutex<Option<Child>>,
+    log: &BuildLog,
+    branch: &str,
+    tag: &str,
+) -> UpdateCheckState {
+    let Some(dest) = source_code_dir() else {
+        return check_failed(log, "cannot resolve program directory".to_string());
+    };
+    check_update_in(&dest, cancel, child_slot, log, branch, tag)
+}
+
+/// 在指定仓库目录内执行检查更新（便于测试）
+fn check_update_in(
+    dest: &Path,
+    cancel: &AtomicBool,
+    child_slot: &Mutex<Option<Child>>,
+    log: &BuildLog,
+    branch: &str,
+    tag: &str,
+) -> UpdateCheckState {
+    if !dest.join(".git").exists() {
+        return check_failed(
+            log,
+            format!("not a git repository (clone first): {}", dest.display()),
+        );
+    }
+
+    let head = match run_git_capture(cancel, child_slot, log, Some(dest), &["rev-parse", "HEAD"]) {
+        Ok(text) => text.trim().to_string(),
+        Err(e) => return check_failed(log, e),
+    };
+
+    let tag = tag.trim();
+    let branch = branch.trim();
+    let tag_mode = !tag.is_empty();
+
+    let remote_hash = if tag_mode {
+        if let Err(e) = run_git_capture(
+            cancel,
+            child_slot,
+            log,
+            Some(dest),
+            &["fetch", "--tags", "--force"],
+        ) {
+            return check_failed(log, e);
+        }
+        let spec = format!("{}^{{commit}}", tag);
+        match run_git_capture(cancel, child_slot, log, Some(dest), &["rev-parse", &spec]) {
+            Ok(text) => text.trim().to_string(),
+            Err(_) => return check_failed(log, format!("tag not found: {}", tag)),
+        }
+    } else {
+        let branch_name = if !branch.is_empty() {
+            branch.to_string()
+        } else {
+            match run_git_capture(
+                cancel,
+                child_slot,
+                log,
+                Some(dest),
+                &["symbolic-ref", "--short", "-q", "HEAD"],
+            ) {
+                Ok(text) if !text.trim().is_empty() => text.trim().to_string(),
+                _ => {
+                    return check_failed(
+                        log,
+                        "detached HEAD: set a branch or tag first".to_string(),
+                    )
+                }
+            }
+        };
+        if let Err(e) = run_git_capture(
+            cancel,
+            child_slot,
+            log,
+            Some(dest),
+            &["fetch", "origin", &branch_name],
+        ) {
+            return check_failed(log, e);
+        }
+        match run_git_capture(
+            cancel,
+            child_slot,
+            log,
+            Some(dest),
+            &["rev-parse", "FETCH_HEAD"],
+        ) {
+            Ok(text) => text.trim().to_string(),
+            Err(e) => return check_failed(log, e),
+        }
+    };
+
+    if remote_hash == head {
+        return UpdateCheckState::UpToDate;
+    }
+
+    let range = format!("HEAD..{}", remote_hash);
+    let behind = run_git_capture(
+        cancel,
+        child_slot,
+        log,
+        Some(dest),
+        &["rev-list", "--count", &range],
+    )
+    .ok()
+    .and_then(|text| text.trim().parse::<usize>().ok())
+    .unwrap_or(0);
+
+    if !tag_mode && behind == 0 {
+        // 本地已领先远端，没有上游新提交
+        return UpdateCheckState::UpToDate;
+    }
+
+    let (latest_hash, latest_subject) = match run_git_capture(
+        cancel,
+        child_slot,
+        log,
+        Some(dest),
+        &["log", "-1", "--format=%h%x1f%s", &remote_hash],
+    ) {
+        Ok(text) => parse_commit_line(&text),
+        Err(_) => (String::new(), String::new()),
+    };
+
+    UpdateCheckState::Available {
+        behind,
+        latest_hash,
+        latest_subject,
+    }
+}
+
+/// 记一条错误日志并生成检查更新失败状态
+fn check_failed(log: &BuildLog, msg: String) -> UpdateCheckState {
+    log.push(LogLevel::Error, msg.clone());
+    UpdateCheckState::Failed(msg)
+}
+
+/// 运行一条 git 命令并捕获 stdout（stderr 逐行写入构建日志，失败时用于诊断）
+fn run_git_capture(
+    cancel: &AtomicBool,
+    child_slot: &Mutex<Option<Child>>,
+    log: &BuildLog,
+    dir: Option<&Path>,
+    args: &[&str],
+) -> Result<String, String> {
+    let mut full: Vec<String> = Vec::with_capacity(args.len() + 2);
+    if let Some(dir) = dir {
+        full.push("-C".to_string());
+        full.push(dir.to_string_lossy().into_owned());
+    }
+    full.extend(args.iter().map(|s| s.to_string()));
+
+    log.push(LogLevel::Info, format!("$ git {}", full.join(" ")));
+
+    let mut cmd = Command::new("git");
+    cmd.args(&full);
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("cannot start git: {}", e))?;
+
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_reader = stdout_pipe.map(|pipe| {
+        thread::spawn(move || {
+            let mut reader = BufReader::new(pipe);
+            let mut bytes = Vec::new();
+            let _ = reader.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    });
+    let log_err = log.clone();
+    let stderr_reader = stderr_pipe.map(|pipe| {
+        thread::spawn(move || {
+            let mut reader = BufReader::new(pipe);
+            let mut all = String::new();
+            let mut buf: Vec<u8> = Vec::new();
+            loop {
+                buf.clear();
+                match reader.read_until(b'\n', &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let text = String::from_utf8_lossy(&buf);
+                        let line = text.trim_end_matches(['\r', '\n']);
+                        if !line.is_empty() {
+                            log_err.push(LogLevel::Info, line.to_string());
+                            all.push_str(line);
+                            all.push('\n');
+                        }
+                    }
+                }
+            }
+            all
+        })
+    });
+
+    *child_slot.lock().unwrap() = Some(child);
+    let waited = wait_for_exit(cancel, child_slot);
+    if let Ok(mut slot) = child_slot.lock() {
+        *slot = None;
+    }
+    let stdout = stdout_reader
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let stderr = stderr_reader
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let exit = waited?;
+    if exit.success() {
+        Ok(stdout)
+    } else {
+        Err(describe_failure(&stderr, &exit))
     }
 }
 
@@ -1526,6 +1920,158 @@ mod tests {
     fn update_steps_only_pull_when_both_blank() {
         let steps = update_steps(Path::new("C:/d"), "", "");
         assert_eq!(steps, [vec!["-C", "C:/d", "pull", "--ff-only"]]);
+    }
+
+    #[test]
+    fn parse_version_fields_splits_hash_date_subject() {
+        assert_eq!(
+            parse_version_fields("a1b2c3d\x1f2026-01-01\x1ffix: subject\n"),
+            Some((
+                "a1b2c3d".to_string(),
+                "2026-01-01".to_string(),
+                "fix: subject".to_string()
+            ))
+        );
+        assert_eq!(parse_version_fields("\x1f2026-01-01\x1fsubject"), None);
+        assert_eq!(parse_version_fields(""), None);
+    }
+
+    #[test]
+    fn parse_commit_line_splits_hash_and_subject() {
+        assert_eq!(
+            parse_commit_line("a1b2c3d\x1fgit: fix thing\n"),
+            ("a1b2c3d".to_string(), "git: fix thing".to_string())
+        );
+        assert_eq!(parse_commit_line(""), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn clone_status_defaults_version_and_update_check_to_empty() {
+        let status = CloneStatus::default();
+        assert!(status.version.is_none());
+        assert_eq!(status.update_check, UpdateCheckState::Idle);
+    }
+
+    #[test]
+    fn read_git_version_returns_none_outside_git_repo() {
+        let dir = std::env::temp_dir().join(format!(
+            "caldera_read_git_version_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(read_git_version(&dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_git_version_and_check_update_work_on_temp_repos() {
+        let base = std::env::temp_dir().join(format!(
+            "caldera_git_ops_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let git = |dir: &Path, args: &[&str]| -> bool {
+            Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        };
+
+        let seed = base.join("seed");
+        let remote = base.join("remote.git");
+        let clone = base.join("clone");
+        std::fs::create_dir_all(&seed).unwrap();
+        // 无 git 时直接跳过
+        if !git(&seed, &["init", "-q"]) {
+            let _ = std::fs::remove_dir_all(&base);
+            return;
+        }
+        let _ = git(&seed, &["checkout", "-q", "-b", "main"]);
+        let _ = git(&seed, &["config", "user.email", "test@example.com"]);
+        let _ = git(&seed, &["config", "user.name", "Test"]);
+        std::fs::write(seed.join("a.txt"), "one").unwrap();
+        assert!(git(&seed, &["add", "a.txt"]));
+        assert!(git(
+            &seed,
+            &[
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "first commit"
+            ]
+        ));
+        let remote_str = remote.to_string_lossy().into_owned();
+        assert!(git(&base, &["init", "--bare", "-q", &remote_str]));
+        assert!(git(&remote, &["symbolic-ref", "HEAD", "refs/heads/main"]));
+        assert!(git(&seed, &["remote", "add", "origin", &remote_str]));
+        assert!(git(&seed, &["push", "-q", "-u", "origin", "main"]));
+        let clone_str = clone.to_string_lossy().into_owned();
+        let cloned = Command::new("git")
+            .args(["clone", "-q", &remote_str, &clone_str])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        assert!(cloned, "clone 临时仓库应成功");
+
+        let version = read_git_version(&clone).expect("应能读取 clone 版本");
+        assert_eq!(version.branch.as_deref(), Some("main"));
+        assert_eq!(version.subject, "first commit");
+        assert!(!version.short_hash.is_empty());
+        assert_eq!(version.date.len(), 10);
+        assert!(version.tag.is_none());
+
+        let cancel = AtomicBool::new(false);
+        let slot: Mutex<Option<Child>> = Mutex::new(None);
+        let log = BuildLog::default();
+        assert_eq!(
+            check_update_in(&clone, &cancel, &slot, &log, "main", ""),
+            UpdateCheckState::UpToDate
+        );
+
+        // 上游新增一个提交后应报告落后 1 个提交
+        std::fs::write(seed.join("b.txt"), "two").unwrap();
+        assert!(git(&seed, &["add", "b.txt"]));
+        assert!(git(
+            &seed,
+            &[
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "second commit"
+            ]
+        ));
+        assert!(git(&seed, &["push", "-q", "origin", "main"]));
+
+        match check_update_in(&clone, &cancel, &slot, &log, "main", "") {
+            UpdateCheckState::Available {
+                behind,
+                latest_hash,
+                latest_subject,
+            } => {
+                assert_eq!(behind, 1);
+                assert!(!latest_hash.is_empty());
+                assert_eq!(latest_subject, "second commit");
+            }
+            other => panic!("应发现 1 个上游新提交，实际: {other:?}"),
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

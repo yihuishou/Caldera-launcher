@@ -99,6 +99,8 @@ impl CalderaApp {
 
         let build_log = BuildLog::default();
         let clone_handle = CloneHandle::new(build_log.clone());
+        // 启动时后台读取源码目录当前 git 版本（分支 / 提交哈希），供编译面板显示
+        clone_handle.refresh_version();
         let build_handle = BuildHandle::new(build_log.clone());
         let package_handle = PackageHandle::new(build_log);
         // 启动时回显上次编译日志文件（完整日志仍在文件内，可点「打开日志文件」查看）

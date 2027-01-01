@@ -15,7 +15,7 @@
 - presets_page.rs: 预设管理页 —— 保存当前配置为预设、预设列表（应用/覆盖/删除/JSON 导入导出）、启动行为（3 张卡片）
 - logs_page.rs: 服务日志页 —— 日志过滤/自动滚动/清空/复制/字体大小，基于 `ServerManager` 日志缓冲
 - command_page.rs: 启动命令预览页 —— 与实际启动共用 `caldera::command`，`--api-key` 脱敏预览与复制
-- build_panel.rs: 编译面板 —— 环境检测、源码仓库/分支/Tag、CMake 选项、命令预览与编译/打包触发（4 张卡片）
+- build_panel.rs: 编译面板 —— 环境检测、源码仓库/分支/Tag（含当前 git 版本信息与「检查更新」按钮）、CMake 选项、命令预览与编译/打包触发（4 张卡片）
 - build_logs_page.rs: 编译日志页 —— 展示 `BuildLog` 环形缓冲
 - mcp_panel.rs: MCP 配置解析与 server 列表编辑（仅保存配置，尚未注入 `basalt serve` 启动参数）
 - settings_page.rs: 设置页 —— 启动器（语言/默认启动页面/日志文件/桌面快捷方式）、外观与主题、运行时体检、配置、关于与更新（5 张卡片）；返回 `SettingsAction`

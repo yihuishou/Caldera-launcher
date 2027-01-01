@@ -8,7 +8,7 @@ src 根下包含应用外壳与核心子系统：Caldera 进程/配置/领域层
 
 - main.rs: 入口（`windows_subsystem = "windows"`）：`init_logger`（按配置 `log_to_file` 选 FileLogger 写 `caldera_launcher_<ts>.log` 或 NoOp）、`--updater-switch <pid> <exe_path>` waiter、`cleanup_leftovers_on_startup`、`--check` 无界面自检、`--minimized`、无边框透明 `1301x830`（最小 `1120x720`）窗口、`theme::install_fonts`、`load_window_icon`
 - app.rs: `CalderaApp`（`settings`/`settings_manager`/`manager`/`runtime`/`env_check`/`clone_handle`/`build_handle`/`package_handle`/`updater`/`telemetry`/`shell`/`lang`/`icons`）+ 启动初始化、`logic()` 每帧同步（服务 tick、主题 1.5s 检测、环境检测/编译日志落盘、自动启动预设、更新重启、配置变更即保存）+ `Drop` 清理
-- build.rs: `CloneHandle`（git clone/fetch/checkout 到程序同级 `caldera-source-code/`）+ `BuildHandle`（CMake 配置/构建，`kill_tree` 终止）+ `BuildLog`（环形缓冲，供编译日志页）+ CMake 选项清单 `CMAKE_OPTIONS` 与命令拼接（依据 `doc/cmake-options.md`，固定 HIP 后端）
+- build.rs: `CloneHandle`（git clone/fetch/checkout 到程序同级 `caldera-source-code/`；当前版本信息 `GitVersion`、只 fetch 不改工作区的「检查更新」`UpdateCheckState`）+ `BuildHandle`（CMake 配置/构建，`kill_tree` 终止）+ `BuildLog`（环形缓冲，供编译日志页）+ CMake 选项清单 `CMAKE_OPTIONS` 与命令拼接（依据 `doc/cmake-options.md`，固定 HIP 后端）
 - package.rs: `PackageHandle`：把 `bin/` 与便携 Python 3.12（embeddable + wheels）打包为 `dist/caldera-<tag>-windows-x64-hip.zip`；仅 wheel 收集调用本机 Python/pip
 - env_check.rs: `EnvCheckHandle` + 编译环境探测（依据 `doc/build-environment.md`：CPU AVX2、CMake ≥3.24、Ninja、Clang；Windows MSVC/SDK/VS env；Linux GCC ≥13；ROCm/Git/Python 为必需；版本过低为 `Probe::Outdated`）+ `EnvCheckEntry` 落盘 / `normalize_required_entries` / `all_required_found_entries`
 - model_download.rs: `ModelDownloadHandle`：HuggingFace / hf-mirror 模型列表与 `.basalt` 文件下载，`.part` 断点续传

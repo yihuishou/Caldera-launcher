@@ -131,6 +131,7 @@ pub fn render(
 
         ui.add_space(14.0);
         let action_enabled = can_clone(env_check, settings) && !clone_handle.is_busy();
+        let check_enabled = can_check_update(env_check, settings) && !clone_handle.is_busy();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             if widgets::figma_auto_pill(
@@ -164,9 +165,36 @@ pub fn render(
                     settings.build_tag.trim().to_string(),
                 );
             }
+            if widgets::figma_auto_pill(
+                ui,
+                ui.id().with("build_btn_check_update"),
+                i18n::t(i18n::Key::BuildBtnCheckUpdate, lang),
+                false,
+                check_enabled,
+                pal,
+            )
+            .clicked()
+            {
+                clone_handle.start_check_update(
+                    settings.build_branch.trim().to_string(),
+                    settings.build_tag.trim().to_string(),
+                );
+            }
         });
         ui.add_space(8.0);
         render_clone_status(ui, clone_handle, lang, pal);
+        let source_status = clone_handle.snapshot();
+        if let Some(version) = &source_status.version {
+            ui.add_space(6.0);
+            render_git_version(ui, version, lang, pal);
+        }
+        if !matches!(
+            source_status.update_check,
+            crate::build::UpdateCheckState::Idle
+        ) {
+            ui.add_space(6.0);
+            render_update_check_status(ui, &source_status.update_check, lang, pal);
+        }
     });
     tops.push(r_src.min.y);
 
@@ -580,6 +608,120 @@ fn render_clone_status(
     }
 }
 
+/// 渲染当前检出的 git 版本：`分支或 Tag @ 短哈希 · 日期` + 最近提交主题
+fn render_git_version(
+    ui: &mut egui::Ui,
+    version: &crate::build::GitVersion,
+    lang: &Language,
+    pal: &Palette,
+) {
+    let ref_label = if let Some(branch) = &version.branch {
+        branch.clone()
+    } else if let Some(tag) = &version.tag {
+        format!("tag {tag}")
+    } else {
+        i18n::t(i18n::Key::BuildVersionDetached, lang).to_string()
+    };
+    let label = i18n::t(i18n::Key::BuildVersionLabel, lang);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
+        ui.label(
+            RichText::new(format!("{}: {} @ {}", label, ref_label, version.short_hash))
+                .monospace()
+                .size(12.0)
+                .color(pal.text_soft),
+        );
+        if !version.date.is_empty() {
+            ui.label(
+                RichText::new(version.date.clone())
+                    .size(12.0)
+                    .color(pal.text_muted),
+            );
+        }
+    });
+    if !version.subject.is_empty() {
+        ui.add(
+            egui::Label::new(
+                RichText::new(version.subject.clone())
+                    .size(12.0)
+                    .color(pal.text_muted),
+            )
+            .wrap(),
+        );
+    }
+}
+
+/// 渲染「检查更新」结果（检查中 / 已是最新 / 发现上游更新 / 失败）
+fn render_update_check_status(
+    ui: &mut egui::Ui,
+    state: &crate::build::UpdateCheckState,
+    lang: &Language,
+    pal: &Palette,
+) {
+    use crate::build::UpdateCheckState;
+    let is_zh = matches!(lang, Language::Zh);
+    match state {
+        UpdateCheckState::Idle => {}
+        UpdateCheckState::Checking => {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().color(pal.accent));
+                ui.label(
+                    RichText::new(i18n::t(i18n::Key::BuildCheckStatusChecking, lang))
+                        .size(12.5)
+                        .color(pal.text_soft),
+                );
+            });
+        }
+        UpdateCheckState::UpToDate => {
+            ui.label(
+                RichText::new(i18n::t(i18n::Key::BuildCheckStatusUpToDate, lang))
+                    .size(12.5)
+                    .color(pal.ok_green),
+            );
+        }
+        UpdateCheckState::Available {
+            behind,
+            latest_hash,
+            latest_subject,
+        } => {
+            let text = if *behind > 0 {
+                if is_zh {
+                    format!("上游有 {behind} 个新提交，可点击「更新」")
+                } else {
+                    format!(
+                        "{behind} new commit(s) upstream - click \"Update\" to apply"
+                    )
+                }
+            } else {
+                i18n::t(i18n::Key::BuildCheckStatusAvailable, lang).to_string()
+            };
+            ui.label(
+                RichText::new(text)
+                    .size(12.5)
+                    .color(pal.warn_yellow),
+            );
+            if !latest_hash.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{} {}", latest_hash, latest_subject))
+                            .size(12.0)
+                            .color(pal.text_muted),
+                    )
+                    .wrap(),
+                );
+            }
+        }
+        UpdateCheckState::Failed(msg) => {
+            ui.label(
+                RichText::new(i18n::t(i18n::Key::BuildCheckStatusFailed, lang))
+                    .size(12.5)
+                    .color(pal.danger_red),
+            );
+            ui.label(RichText::new(msg.as_str()).size(12.0).color(pal.text_muted));
+        }
+    }
+}
+
 /// 检测结果条目里指定组件是否可用
 fn entry_found(entries: &[crate::env_check::EnvCheckEntry], id: &str) -> bool {
     entries.iter().any(|e| e.id == id && e.found)
@@ -612,6 +754,15 @@ fn can_clone(env_check: &crate::env_check::EnvCheckHandle, settings: &AppSetting
     component_available(env_check, settings, crate::env_check::ID_GIT)
         && !settings.build_git_repo.trim().is_empty()
         && !settings.build_branch.trim().is_empty()
+}
+
+/// 「检查更新」是否可点：git 可用且源码目录已是 git 仓库
+fn can_check_update(
+    env_check: &crate::env_check::EnvCheckHandle,
+    settings: &AppSettings,
+) -> bool {
+    component_available(env_check, settings, crate::env_check::ID_GIT)
+        && crate::build::source_git_ready()
 }
 
 /// 「开始编译」是否可点：环境检测必需项齐全（含 ROCm / HIP SDK、Git、Python）
