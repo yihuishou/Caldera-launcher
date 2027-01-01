@@ -286,84 +286,140 @@ jobs:
       - name: Generate detailed changelog
         id: changelog
         run: |
+          set -euo pipefail
+
           # 获取当前 tag
           CURRENT_TAG=${GITHUB_REF#refs/tags/}
           echo "当前版本: $CURRENT_TAG"
-          
+
           # 获取上一个 tag
-          PREVIOUS_TAG=$(git describe --tags --abbrev=0 ${CURRENT_TAG}^ 2>/dev/null || echo "")
-          echo "上一个版本: $PREVIOUS_TAG"
-          
-          # 生成 changelog
-          CHANGELOG="## What's Changed\n\n"
-          
+          PREVIOUS_TAG=$(git describe --tags --abbrev=0 "${CURRENT_TAG}^" 2>/dev/null || echo "")
+          echo "上一个版本: ${PREVIOUS_TAG:-<无>}"
+
+          FEATURES=""
+          FIXES=""
+          DOCS=""
+          REFACTOR=""
+          PERF=""
+          TESTS=""
+          MAINTENANCE=""
+          RELEASE=""
+          DEPS=""
+          UI=""
+          I18N=""
+          OTHER=""
+
+          append_line() {
+            local var="$1" line="$2"
+            if [ -n "${!var}" ]; then
+              printf -v "$var" '%s\n%s' "${!var}" "$line"
+            else
+              printf -v "$var" '%s' "$line"
+            fi
+          }
+
+          # 按提交开头的 gitmoji 实际含义分类；无 emoji 时回退到 conventional commit 前缀
+          classify_subject() {
+            local subject="$1"
+            local lower
+            case "$subject" in
+              ✨*) echo features ;;
+              🐛*|🚑*|🩹*|🚨*|🔒*) echo fixes ;;
+              📝*|✏*|💡*|💬*) echo docs ;;
+              ♻*|🔥*|🎨*|🚚*|🧹*|🏗*) echo refactor ;;
+              ⚡*|📈*) echo perf ;;
+              ✅*|🧪*) echo tests ;;
+              🔖*|🚀*) echo release ;;
+              ⬆*|⬇*|➕*|➖*|📌*) echo deps ;;
+              💄*|♿*|🍱*) echo ui ;;
+              🌐*) echo i18n ;;
+              🔧*|🔨*|💚*|👷*|🐳*|🔀*|🙈*|🔊*|🔇*|🚧*|🏷*) echo maintenance ;;
+              *)
+                lower=$(printf '%s' "$subject" | tr '[:upper:]' '[:lower:]')
+                case "$lower" in
+                  feat:*|feat\(*\):*) echo features ;;
+                  fix:*|fix\(*\):*) echo fixes ;;
+                  docs:*|docs\(*\):*) echo docs ;;
+                  refactor:*|refactor\(*\):*|style:*|style\(*\):*) echo refactor ;;
+                  perf:*|perf\(*\):*) echo perf ;;
+                  test:*|test\(*\):*|tests:*|tests\(*\):*) echo tests ;;
+                  release:*|release\(*\):*) echo release ;;
+                  deps:*|deps\(*\):*|chore\(deps\):*) echo deps ;;
+                  i18n:*|i18n\(*\):*) echo i18n ;;
+                  chore:*|chore\(*\):*|build:*|build\(*\):*|ci:*|ci\(*\):*) echo maintenance ;;
+                  *) echo other ;;
+                esac
+                ;;
+            esac
+          }
+
+          record_commit() {
+            local subject="$1" hash="$2"
+            local line="- ${subject} (${hash})"
+            case "$(classify_subject "$subject")" in
+              features) append_line FEATURES "$line" ;;
+              fixes) append_line FIXES "$line" ;;
+              docs) append_line DOCS "$line" ;;
+              refactor) append_line REFACTOR "$line" ;;
+              perf) append_line PERF "$line" ;;
+              tests) append_line TESTS "$line" ;;
+              maintenance) append_line MAINTENANCE "$line" ;;
+              release) append_line RELEASE "$line" ;;
+              deps) append_line DEPS "$line" ;;
+              ui) append_line UI "$line" ;;
+              i18n) append_line I18N "$line" ;;
+              *) append_line OTHER "$line" ;;
+            esac
+          }
+
           if [ -z "$PREVIOUS_TAG" ]; then
-            # 没有上一个 tag，显示所有 commits
-            COMMITS=$(git log --pretty=format:"- %s (%h)" HEAD)
-            CHANGELOG+="### Commits\n${COMMITS}\n"
+            echo "没有上一个 tag，按全部提交生成"
+            COMMIT_RANGE="HEAD"
           else
-            # 获取两个 tag 之间的 commits
-            echo "获取 $PREVIOUS_TAG 到 $CURRENT_TAG 之间的变更..."
-          
-            # 获取所有 commits
-            COMMITS=$(git log ${PREVIOUS_TAG}..${CURRENT_TAG} --pretty=format:"- %s (%h)")
-          
-            # 按类型分类 commits
-            FEATURES=$(echo "$COMMITS" | grep -i "^- feat" || true)
-            FIXES=$(echo "$COMMITS" | grep -i "^- fix" || true)
-            DOCS=$(echo "$COMMITS" | grep -i "^- docs" || true)
-            REFACTOR=$(echo "$COMMITS" | grep -i "^- refactor" || true)
-            PERF=$(echo "$COMMITS" | grep -i "^- perf" || true)
-            TEST=$(echo "$COMMITS" | grep -i "^- test" || true)
-            CHORE=$(echo "$COMMITS" | grep -i "^- chore\|^- build\|^- ci" || true)
-            OTHER=$(echo "$COMMITS" | grep -vi "^- feat\|^- fix\|^- docs\|^- refactor\|^- perf\|^- test\|^- chore\|^- build\|^- ci" || true)
-          
-            # 构建 changelog
-            if [ -n "$FEATURES" ]; then
-              CHANGELOG+="### 🚀 Features\n${FEATURES}\n\n"
-            fi
-          
-            if [ -n "$FIXES" ]; then
-              CHANGELOG+="### 🐛 Bug Fixes\n${FIXES}\n\n"
-            fi
-          
-            if [ -n "$DOCS" ]; then
-              CHANGELOG+="### 📚 Documentation\n${DOCS}\n\n"
-            fi
-          
-            if [ -n "$REFACTOR" ]; then
-              CHANGELOG+="### ♻️ Refactoring\n${REFACTOR}\n\n"
-            fi
-          
-            if [ -n "$PERF" ]; then
-              CHANGELOG+="### ⚡ Performance\n${PERF}\n\n"
-            fi
-          
-            if [ -n "$TEST" ]; then
-              CHANGELOG+="### ✅ Tests\n${TEST}\n\n"
-            fi
-          
-            if [ -n "$CHORE" ]; then
-              CHANGELOG+="### 🔧 Maintenance\n${CHORE}\n\n"
-            fi
-          
-            if [ -n "$OTHER" ]; then
-              CHANGELOG+="### 📦 Other Changes\n${OTHER}\n\n"
-            fi
-          
-            # 添加贡献者列表
-            CHANGELOG+="### 👥 Contributors\n\n"
-            CONTRIBUTORS=$(git log ${PREVIOUS_TAG}..${CURRENT_TAG} --pretty=format:"- @%an" | sort -u)
-            CHANGELOG+="${CONTRIBUTORS}\n"
+            echo "获取 ${PREVIOUS_TAG} 到 ${CURRENT_TAG} 之间的变更..."
+            COMMIT_RANGE="${PREVIOUS_TAG}..${CURRENT_TAG}"
           fi
-          
-          # 保存到文件
-          echo -e "$CHANGELOG" > CHANGELOG.md
+
+          while IFS=$'\t' read -r hash subject; do
+            [ -n "${subject:-}" ] || continue
+            record_commit "$subject" "$hash"
+          done < <(git log --pretty=format:'%h%x09%s' "$COMMIT_RANGE")
+
+          emit_section() {
+            local title="$1" content="$2"
+            if [ -n "$content" ]; then
+              echo "### ${title}"
+              printf '%s\n\n' "$content"
+            fi
+          }
+
+          # 写入 changelog
+          {
+            echo "## What's Changed"
+            echo ""
+            emit_section "✨ Features" "$FEATURES"
+            emit_section "🐛 Bug Fixes" "$FIXES"
+            emit_section "📝 Documentation" "$DOCS"
+            emit_section "♻️ Refactoring & Cleanup" "$REFACTOR"
+            emit_section "⚡ Performance" "$PERF"
+            emit_section "✅ Tests" "$TESTS"
+            emit_section "🔧 Maintenance & CI" "$MAINTENANCE"
+            emit_section "🔖 Release" "$RELEASE"
+            emit_section "⬆️ Dependencies" "$DEPS"
+            emit_section "💄 UI & Accessibility" "$UI"
+            emit_section "🌐 Internationalization" "$I18N"
+            emit_section "🗂️ Other Changes" "$OTHER"
+            if [ -n "$PREVIOUS_TAG" ]; then
+              echo "### 👥 Contributors"
+              echo ""
+              git log "${PREVIOUS_TAG}..${CURRENT_TAG}" --pretty=format:'- @%an' | sort -u
+              echo ""
+            fi
+          } > CHANGELOG.md
+
           echo "Changelog 已生成"
           cat CHANGELOG.md
-          
-          # 设置输出
-          echo "path=CHANGELOG.md" >> $GITHUB_OUTPUT
+          echo "path=CHANGELOG.md" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
